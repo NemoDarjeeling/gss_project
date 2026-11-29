@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_gss_recode",
+  "source_file": "race_religious/sas_race_reli.sas",
+  "source_blob_sha": "7c363515b3f89c7bb77e8ad257af4b547729ef8b",
+  "source_commit": "d0e05f4b53ae4d8ddfa239c9aa2a360f31803706",
+  "notes": "The single recode data step (temp -> temp1) runs unchanged; a 9-row mock 'temp' with year, relig, WTSSALL, WTSSPS and generation stands in for the GSS extract, libname gss points at '.', and a missing closing */ on the trailing commented-out PROC FREQ is added."
+}
