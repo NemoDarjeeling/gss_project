@@ -1,0 +1,3262 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* mock extract of the GSS "temp" data set, shaped for the recodes below */
+5          data temp;
+6            length generation $30;
+7            input year relig WTSSALL WTSSPS generation & $30.;
+8            datalines;
+18         ;
+19         run;
+NOTE: DATA WORK.TEMP
+
+NOTE: Processing inline DATALINES (9 lines)
+
+NOTE: The data set WORK.TEMP has 9 observations and 5 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+20
+21         /*Date: Feb 7, 2023
+22         Author: Curdy
+23
+24         This code begins with "temp" (produced in "Step 2") and creates "temp1"
+25         which is our working data set.
+26         At the end of this code, "temp1" is saved to the GSS library/folder
+27         so that we can run models (in "Step 4") without starting at Step 1.
+28
+29         This code consists of one data step that produces all the dummy recoding
+30         needed for our analyses.
+31
+32         */
+33
+34         libname gss '.';
+NOTE: Library GSS assigned path=..
+35
+36
+37         Data temp1;
+38         	  Set temp; /*this was produced after "Step 2"*/
+39
+40         /*The GSS uses different weights in different years. Up until 2018, WTSSALL could be used
+41         	  to compare data across time (from 1972 to 2018). But GSS changed their sampling method
+42         	  for the 2021 data. We therefore need a weight to cross this gap. Especially for early
+43         	  GSS years, there aren't many weighting options: WTSALL is basically all we've got.
+44         	  In 2004, GSS added weight variables so that data can be compared from 2000 to 2021
+45         	  (and beyond?)called WTSS and WTSSPS. WTSS is recommended for use on analysis between
+46         	  2004 and 2018. For 2000-2021, we should use WTSSPS.
+47         	  My solution is to use WTSSALL up to 1999, then WTSSPS for 2000 forward.
+48
+49         	  See the 2021 GSS codebook for a description of the weight situation for more info:
+50         			https://gss.norc.org/Documents/codebook/GSS%202021%20Codebook.pdf
+51
+52         	  For simplicity's sake in coding, I create a single weight variable called WT_ONE
+53         /*******************************CREATE VARIABLES********************************************/
+54
+55         /*longitudinal weight variable*/
+56         WT_ONE=WTSSALL;
+57         	if year> 1999 then WT_ONE=WTSSPS;
+58
+59
+60         	Catholic=(relig=2);
+61         		if relig le 0 then Catholic	= .;
+62         		if relig = 1 or relig gt 2 then Catholic = 0;
+63
+64         	Protestant=(relig=1 or relig=11 or relig=13);
+65         		if relig le 0 then Protestant = .;
+66         		if relig ge 2 and relig lt 11 or relig =12 then Protestant = 0;
+67
+68         	None=(relig=4);
+69         		if relig le 0 then None	= .;
+70         		if relig = 1 or relig = 2 or relig = 3 or relig gt 4 then None = 0;
+71
+72         	Oth_Rel=(relig=3 or relig=5 or relig=6 or relig=7 or relig=8 or relig=9 or relig=10 or relig=12);
+73         		if relig le 0 then Oth_Rel	= .;
+74         		if relig = 1 or relig = 2 or relig = 4 or relig = 13 then Oth_Rel = 0;
+75
+76         /*Four category current religion*/
+77         	if relig lt 0 then relig_cat = .;
+78         		else if Catholic = 1   then Relig_cat = 1;
+79         		else if Protestant = 1 then Relig_cat = 2;
+80         		else if None = 1       then Relig_cat = 3;
+81         		else Relig_cat = 4;
+82
+83         /*Gender*/
+84         female = .; if sex = 2 then female = 1; else if sex = 1 then female = 0;
+85
+86
+87         /*Race*/
+88         if race = 1 then white = 1; else if race lt 0 then white = .; else if race gt 1 then white = 0;
+89         if race = 2 then black = 1; else if race lt 0 then black = .; else if race = 1 or race = 3 then black = 0;
+90         if race = 3 then oth_race = 1; else if race lt 0 then oth_race = .; else if race = 1 or race = 2 then oth_race = 0;
+91
+92
+93         /*Latino*/
+94         	if Hispanic gt 1 then Latino = 1;
+95         		else if Hispanic lt 0 then Latino = .;
+96         		else Latino = 0;
+97
+98         /*Race, four category*/
+99         if  race = . or latino = . then Race_fourcat = .;
+100        	else if white 	 = 1 and Latino = 0 then Race_fourcat = 1;		/*Non-Shipanic white*/
+101        	else if black 	 = 1 and Latino = 0 then Race_fourcat = 2;		/*Non-Hispanic black*/
+102        	else if Latino 	 = 1 				then Race_fourcat = 3;		/*Hispanic. I DELIBERATELY FORCE ALL 454 people WHO SAY LATINO TO BE CATEGORY 3*/
+103        	else Race_fourcat = 4;											/*Other race*/
+104
+105        /*Current marital status
+106        NotMar = widowed (marital = 2), divorced (marital = 3), or separated (marital = 4)*/
+107        Married = .; if marital = 1 then Married = 1; else if marital ge 2 then Married = 0;
+108        NotMar = .; if marital ge 2 and marital le 4 then NotMar = 1; else if marital = 1 or marital = 5 then NotMar = 0;
+109        NevMar = .; if marital = 5 then NevMar = 1; else if marital le 4 and marital ge 1 then NevMar = 0;
+110
+111
+112        /*Ever divorced or separated (divorce).Only asked of those who are currently married or widowed*/
+113        EvDiv = .; if divorce = 1 then EvDiv = 1; else if divorce = 2 or divorce = -100 then EvDiv = 0;
+114
+115        /*Education - highest degree completed*/
+116        if degree = 0 then educ_no = 1; else if degree = 1 or degree = 2 or degree = 3 or degree = 4 then educ_no = 0; else educ_no = .;
+117        if degree = 1 then educ_hs = 1; else if degree = 0 or degree = 2 or degree = 3 or degree = 4 then educ_hs = 0; else educ_hs = .;
+118
+119        if degree = 0 or degree = 1 then educ_low = 1; else if degree = 2 or degree = 3 or degree = 4 then educ_low = 0; else educ_low = .;
+120
+121        if degree = 2 then educ_sc = 1; else if degree = 0 or degree = 1 or degree = 3 or degree = 4 then educ_sc = 0; else educ_sc = .;
+122        if degree = 3 or degree = 4 then educ_ba = 1; else if degree = 0 or degree = 1 or degree = 2 then educ_ba = 0; else educ_ba = .;
+123
+124        if degree = 2 or degree = 3 or degree = 4 then educ_high = 1; else if degree = 0 or degree = 1 then educ_high = 0; else educ_high = .;
+125
+126
+127        /*Create a few categorical variables based on the ones we made above:
+128        ##############################################################################
+129        ##############################################################################
+130        ##############################################################################*/
+131
+132        /*some character values, to aid with charts (my character varnames use an underscore afterward)*/
+133        /*gender_*/
+134        female_="placeholder for formatting"; 	if female=1 then 	female_="female"; 		if female=0 then 	female_="male"; if female=. then female_="";
+135        /*race_*/
+136        white_="placeholder for formatting"; 		if white=1 then 	white_="White"; 		if white=0 then 	white_="non-white"; if white=. then white_="";
+137        black_="placeholder for formatting"; 		if black=1 then 	black_="Black"; 		if black=0 then 	black_="non-black"; if black=. then black_="";
+138        oth_race_="placeholder for formatting"; 	if oth_race=1 then 	oth_race_="other race"; if oth_race=0 then 	oth_race_="white or black"; if oth_race=. then oth_race_="";
+139        /*latino_*/
+140        Latino_="placeholder for formatting"; 	if Latino=1 then 	Latino_="Latino"; 		if Latino=0 then 	Latino_="non-Latino"; if Latino=. then Latino_="";
+141        /*race categories*/
+142        Race_fourcat_="placeholder for formatting";
+143        if Race_fourcat=1 then Race_fourcat_="1 White";
+144        if Race_fourcat=2 then Race_fourcat_="3 Black";
+145        if Race_fourcat=3 then Race_fourcat_="2 Hispanic";
+146        if Race_fourcat=4 then Race_fourcat_="4 Other Race";
+147        if Race_fourcat=. then Race_fourcat_="";
+148
+149
+150
+151        Tradition="placeholder for formatting";
+152        	if Catholic=1 then Tradition="Catholic";
+153        	if Protestant=1 then Tradition="Protestant";
+154        	if None=1 then Tradition="None";
+155        	if Oth_Rel=1 then Tradition="Other Rel";
+156        		if Tradition="placeholder for formatting" then Tradition=""; /*shortcut for missing*/
+157        race_cat="placeholder for formatting"; /*I don't think I use this one, but just in case*/
+158        	if race_fourcat=1 then race_cat="1 White";
+159        	if race_fourcat=2 then race_cat="3 Black";
+160        	if race_fourcat=3 then race_cat="2 Hisp";
+161        	if race_fourcat=4 then race_cat="4 Other";
+162        	if race_fourcat=. then race_cat="";
+163
+164        	/*ETH_REGION = "from what country or countries did your ancestors come from?"
+165
+166        /*Figure 1.3b: Latino by religion, 2021*/
+167        *no dummy code required;
+168        /*Figure 1.3c: Latino Ethnicity by religion, 2021*/
+169        LATIN_REGION="from what country or countries did your ancestors come from?";
+170        	if ethregion58=1 then LATIN_REGION= "Argentina";
+171        	if ethregion59=1 then LATIN_REGION= "Bolivia";
+172        	if ethregion60=1 then LATIN_REGION= "Brazil";
+173        	if ethregion61=1 then LATIN_REGION= "Chile";
+174        	if ethregion62=1 then LATIN_REGION= "Colombia";
+175        	if ethregion63=1 then LATIN_REGION= "Ecuador";
+176        	if ethregion64=1 then LATIN_REGION= "French Guiana";
+177        	if ethregion65=1 then LATIN_REGION= "Guyuna";
+178        	if ethregion66=1 then LATIN_REGION= "Paraguay";
+179        	if ethregion67=1 then LATIN_REGION= "Peru";
+180        	if ethregion68=1 then LATIN_REGION= "Suriname";
+181        	if ethregion69=1 then LATIN_REGION= "Uruguay";
+182        	if ethregion70=1 then LATIN_REGION= "Venezuela";
+183        	if ethregion71=1 then LATIN_REGION= "Oth South Am";
+184        	if ethregion72=1 then LATIN_REGION= "Belize";
+185        	if ethregion73=1 then LATIN_REGION= "Costa Rica";
+186        	if ethregion74=1 then LATIN_REGION= "El Salvador";
+187        	if ethregion75=1 then LATIN_REGION= "Guatemala";
+188        	if ethregion76=1 then LATIN_REGION= "Honduras";
+189        	if ethregion77=1 then LATIN_REGION= "Mexico";
+190        	if ethregion78=1 then LATIN_REGION= "Nicaragua";
+191        	if ethregion79=1 then LATIN_REGION= "Panama";
+192        	if ethregion80=1 then LATIN_REGION= "Oth Cent Am";
+193        	if ethregion84=1 then LATIN_REGION= "Puerto Rico";
+194        	if ethregion86=1 then LATIN_REGION= "Cuba";
+195        	if ethregion88=1 then LATIN_REGION= "Dominican Republic";
+196        	*if ethregion87=1 then ETH_REGION= "Haiti"; /*should these be included?*/
+197        	*if ethregion89=1 then ETH_REGION= "Jamaica";
+198        	*if ethregion87=1 then ETH_REGION= "Oth Caribbean";
+199        	if LATIN_REGION="from what country or countries did your ancestors come from?" then LATIN_REGION="";
+200        Latin_Group="country of hispanic origin from ETHNICITY";
+201        	if hispanic=1 then Latin_Group="Not Hispanic";
+202        	if hispanic=2 then Latin_Group="Mexican (etc)";
+203        	if hispanic=3 then Latin_Group="Puerto Rican";
+204        	if hispanic=4 then Latin_Group="Cuban";
+205        	if hispanic=5 then Latin_Group="Salvadorian";
+206        	if hispanic=6 then Latin_Group="Guatemalan";
+207        	if hispanic=7 then Latin_Group="Panamanian";
+208        	if hispanic=8 then Latin_Group="Nicaraguan";
+209        	if hispanic=9 then Latin_Group="Costa Rican";
+210        	if hispanic=10 then Latin_Group="Central American";
+211        	if hispanic=11 then Latin_Group="Honduran";
+212        	if hispanic=15 then Latin_Group="Dominican";
+213        	if hispanic=16 then Latin_Group="West Indian";
+214        	if hispanic=20 then Latin_Group="Peruvian";
+215        	if hispanic=21 then Latin_Group="Ecuadorian";
+216        	if hispanic=22 then Latin_Group="Colombian";
+217        	if hispanic=23 then Latin_Group="Venezuelan";
+218        	if hispanic=24 then Latin_Group="Argentinian";
+219        	if hispanic=25 then Latin_Group="Chilean";
+220        	if hispanic=30 then Latin_Group="Spanish";
+221        	if hispanic=31 then Latin_Group="Basque";
+222        	if hispanic=35 then Latin_Group="Filipino/a";
+223        	if hispanic=40 then Latin_Group="Latin American";
+224        	if hispanic=41 then Latin_Group="South American";
+225        	if hispanic=42 then Latin_Group="American";
+226        	if hispanic=45 then Latin_Group="Latin";
+227        	if hispanic=46 then Latin_Group="Latino/a";
+228        	if hispanic=47 then Latin_Group="Hispanic";
+229        	if hispanic=50 then Latin_Group="Other hispanic";
+230        if Latin_Group="country of hispanic origin from ETHNICITY" then Latin_Group="";
+231
+232        Mar_Cat="unknown marriage category placeholder";
+233        	if marital<1 then Mar_Cat="";
+234        	if marital=1 & divorce=2 then Mar_Cat="Married, never divorced";
+235        	if marital=1 & divorce=1 then Mar_Cat="Married, been divorced";
+236        	if marital=2 & divorce=1 then Mar_Cat="Single (w), been divorced";
+237        	if marital=2 & divorce=2 then Mar_Cat="Single (w), never divorced";
+238        	if marital=3 then Mar_Cat="Single, been divorced";
+239        	if marital=4 then Mar_Cat="Single, been divorced";
+240        	if marital=5 then Mar_Cat="Single, never Married";
+241        	if Mar_Cat="unknown marriage category placeholder" then Mar_Cat="";
+242        Mar_Cat2=Mar_Cat;
+243        	if Mar_Cat="Single (w), been divorced" then Mar_Cat2="Married, been divorced";
+244        	if Mar_Cat="Single (w), never divorced" then Mar_Cat2="Married, never divorced";
+245
+246        /*code for the family ancestry (possibly used in Figure 1.2)*/
+247        ANC_REGION="UNKNOWN ANCESTORY AND THIS IS A PLACEHOLDER";
+248        if ETHNIC<1 then ANC_REGION= "";
+249        if ETHNIC=. then ANC_REGION="";
+250        /*Africa*/     if ETHNIC=1   				then ANC_REGION="Africa";
+251        /*Austria*/     if ETHNIC=2   				then ANC_REGION="Europe";
+252        /*Canada (french)*/     if ETHNIC=3   		then ANC_REGION="North America";
+253        /*Canada (other)*/     if ETHNIC=4   		then ANC_REGION="North America";
+254        /*China*/     if ETHNIC=5   				then ANC_REGION="Asia";
+255        /*Czechoslovakia*/     if ETHNIC=6   		then ANC_REGION="Europe";
+256        /*Denmark*/     if ETHNIC=7   				then ANC_REGION="Europe";
+257        /*England and wales*/     if ETHNIC=8   	then ANC_REGION="Europe";
+258        /*Finland*/     if ETHNIC=9   				then ANC_REGION="Europe";
+259        /*France*/     if ETHNIC=10   				then ANC_REGION="Europe";
+260        /*Germany*/     if ETHNIC=11   				then ANC_REGION="Europe";
+261        /*Greece*/     if ETHNIC=12   				then ANC_REGION="Europe";
+262        /*Hungary*/     if ETHNIC=13   				then ANC_REGION="Europe";
+263        /*Ireland*/     if ETHNIC=14   				then ANC_REGION="Europe";
+264        /*Italy*/     if ETHNIC=15   				then ANC_REGION="Europe";
+265        /*Japan*/     if ETHNIC=16   				then ANC_REGION="Asia";
+266        /*Mexico*/     if ETHNIC=17   				then ANC_REGION="Latin America";
+267        /*Netherlands (dutch/holland)*/     if ETHNIC=18   then ANC_REGION="Europe";
+268        /*Norway*/     if ETHNIC=19   				then ANC_REGION="Europe";
+269        /*Philippines*/     if ETHNIC=20   			then ANC_REGION="Asia";*"SE Asia / Oceania";
+270        /*Poland*/     if ETHNIC=21   				then ANC_REGION="Europe";
+271        /*Puerto rico*/     if ETHNIC=22   			then ANC_REGION="Latin America";
+272        /*Russia (ussr)*/     if ETHNIC=23  		then ANC_REGION="Asia";
+273        /*Scotland*/     if ETHNIC=24   			then ANC_REGION="Europe";
+274        /*Spain*/     if ETHNIC=25   				then ANC_REGION="Europe";
+275        /*Sweden*/     if ETHNIC=26   				then ANC_REGION="Europe";
+276        /*Switzerland*/     if ETHNIC=27   			then ANC_REGION="Europe";
+277        /*West indies (not specified)*/     if ETHNIC=28   then ANC_REGION="Asia";*"SE Asia / Oceania";
+278        /*Other*/     if ETHNIC=29   				then ANC_REGION="";*"Unknown";
+279        /*American indian*/     if ETHNIC=30   		then ANC_REGION="North America";
+280        /*India*/     if ETHNIC=31   				then ANC_REGION="Asia";
+281        /*Portugal*/     if ETHNIC=32   			then ANC_REGION="Europe";
+282        /*Lithuania*/     if ETHNIC=33   			then ANC_REGION="Europe";
+283        /*Yugoslavia*/     if ETHNIC=34   			then ANC_REGION="Europe";
+284        /*Romania*/     if ETHNIC=35   				then ANC_REGION="Europe";
+285        /*Belgium*/     if ETHNIC=36   				then ANC_REGION="Europe";
+286        /*Arabic*/     if ETHNIC=37   				then ANC_REGION="Africa";*"Middle East";
+287        /*Other spanish*/     if ETHNIC=38   		then ANC_REGION="Latin America";
+288        /*West indies (non-spanish)*/     if ETHNIC=39   then ANC_REGION="Asia";*"SE Asia / Oceania";
+289        /*Other asian*/     if ETHNIC=40   			then ANC_REGION="Asia";
+290        /*Other european*/     if ETHNIC=41   		then ANC_REGION="Europe";
+291        /*American only*/     if ETHNIC=97   		then ANC_REGION="North America";
+292        /*Turkey*/     if ETHNIC=101   				then ANC_REGION="Asia";
+293        /*Algeria*/     if ETHNIC=202   			then ANC_REGION="Africa";
+294        /*Congo*/     if ETHNIC=203   				then ANC_REGION="Africa";
+295        /*Egypt*/     if ETHNIC=204   				then ANC_REGION="Africa";
+296        /*Ethiopia*/     if ETHNIC=205   			then ANC_REGION="Africa";
+297        /*Kenya*/     if ETHNIC=206   				then ANC_REGION="Africa";
+298        /*Nigeria*/     if ETHNIC=207   			then ANC_REGION="Africa";
+299        /*South Africa*/     if ETHNIC=208   		then ANC_REGION="Africa";
+300        /*Other Africa*/     if ETHNIC=299   		then ANC_REGION="Africa";
+301        /*S. Korea*/     if ETHNIC=301   			then ANC_REGION="Asia";
+302        /*Bangladesh*/     if ETHNIC=302   			then ANC_REGION="Asia";
+303        /*Pakistan*/     if ETHNIC=304   			then ANC_REGION="Asia";
+304        /*Thailand*/     if ETHNIC=306   			then ANC_REGION="Asia";
+305        /*Vietnam*/     if ETHNIC=307   			then ANC_REGION="Asia";
+306        /*Iran*/     if ETHNIC=401   				then ANC_REGION="Africa";*"Middle East";
+307        /*Iraq*/     if ETHNIC=402   				then ANC_REGION="Africa";*"Middle East";
+308        /*Israel*/     if ETHNIC=403   				then ANC_REGION="Africa";*"Middle East";
+309        /*Jordan*/     if ETHNIC=404   				then ANC_REGION="Africa";*"Middle East";
+310        /*Saudi Arabia*/     if ETHNIC=405   		then ANC_REGION="Africa";*"Middle East";
+311        /*Syria*/     if ETHNIC=406   				then ANC_REGION="Africa";*"Middle East";
+312        /*Yemen*/     if ETHNIC=408   				then ANC_REGION="Africa";*"Middle East";
+313        /*Other Middle East*/     if ETHNIC=499   	then ANC_REGION="Africa";*"Middle East";
+314        /*Argentina*/     if ETHNIC=501   			then ANC_REGION="Latin America";
+315        /*Brazil*/     if ETHNIC=503   				then ANC_REGION="Latin America";
+316        /*Chile*/     if ETHNIC=504   				then ANC_REGION="Latin America";
+317        /*Colombia*/     if ETHNIC=505   			then ANC_REGION="Latin America";
+318        /*Ecuador*/     if ETHNIC=506   			then ANC_REGION="Latin America";
+319        /*/*Guyana*/     if ETHNIC=508   			then ANC_REGION="Latin America";
+320        /*Paraguay*/     if ETHNIC=509   			then ANC_REGION="Latin America";
+321        /*Peru*/     if ETHNIC=510   				then ANC_REGION="Latin America";
+322        /*Suriname*/     if ETHNIC=511   			then ANC_REGION="Latin America";
+323        /*Venezuela*/     if ETHNIC=513   			then ANC_REGION="Latin America";
+324        /*Other South America*/     if ETHNIC=599   then ANC_REGION="Latin America";
+325        /*Belize*/     if ETHNIC=601   				then ANC_REGION="Latin America";
+326        /*Costa Rica*/     if ETHNIC=602   			then ANC_REGION="Latin America";
+327        /*El Salvador*/     if ETHNIC=603   		then ANC_REGION="Latin America";
+328        /*Guatemala*/     if ETHNIC=604   			then ANC_REGION="Latin America";
+329        /*Honduras*/     if ETHNIC=605   			then ANC_REGION="Latin America";
+330        /*Nicaragua*/     if ETHNIC=606   			then ANC_REGION="Latin America";
+331        /*Panama*/     if ETHNIC=607   				then ANC_REGION="Latin America";
+332        /*Other Central America*/   if ETHNIC=699   then ANC_REGION="Latin America";
+333        /*Other North America*/     if ETHNIC=799   then ANC_REGION="North America";
+334        /*Cuba*/     if ETHNIC=801   				then ANC_REGION="Latin America";
+335        /*Haiti*/     if ETHNIC=802   				then ANC_REGION="Latin America";
+336        /*Dominican Republic*/     	if ETHNIC=803   then ANC_REGION="Latin America";
+337        /*Jamaica*/     if ETHNIC=804   			then ANC_REGION="Latin America";
+338        /*Other Caribbean*/     if ETHNIC=899   	then ANC_REGION="Latin America";
+339        /*Australia*/     if ETHNIC=901   			then ANC_REGION="Asia";*"SE Asia / Oceania";
+340        /*New Zealand*/     if ETHNIC=903   		then ANC_REGION="Asia";*"SE Asia / Oceania";
+341        /*Samoa*/     if ETHNIC=904   				then ANC_REGION="Asia";*"SE Asia / Oceania";
+342        /*Other Oceania*/     if ETHNIC=999   		then ANC_REGION="Asia";*"SE Asia / Oceania";
+343
+344
+345        /*############################
+346        Chapter 2:
+347        ######################*/
+348
+349        /*Religion at age 16; RELIG16 is missing for 1972*/
+350        	Catholic16=(relig16=2);
+351        		if relig16 le 0 then Catholic16 	= .;
+352        		if relig16 = 1 or relig16 gt 2 then Catholic16 = 0;
+353
+354        	Protestant16=(relig16=1 or relig16=11 or relig16=13);
+355        		if relig16 le 0 then Protestant16	= .;
+356        		if relig16 gt 1 and (relig16 ne 11 and relig16 ne 13) then Protestant16 = 0;
+357
+358        	None16=(relig16=4);
+359        		if relig16 le 0 then None16			= .;
+360        		if relig16 = 1 or relig16 = 2 or relig16 = 3 or relig16 gt 4 then None16 = 0;
+361
+362        	Oth_Rel16=(relig16=3 or relig16=5 or relig16=6 or relig16=7 or relig16=8 or relig16=9 or relig16=10 or relig16=12);
+363        		if relig16 le 0 then Oth_Rel16		= .;
+364        		if relig16 = 1 or relig16 = 2 or relig16 = 4 or relig16 = 13 then Oth_Rel16 = 0;
+365
+366        /*Religious change since age 16*/
+367        		/*CATHOLIC*/
+368        	if Catholic16 = 1 and Catholic = 1 then Cath_stay  = 1; 	else if Catholic16 = . or Catholic = . then Cath_stay  = .;		else Cath_stay = 0;
+369        	if Catholic16 = 1 and Catholic = 0 then Cath_leave  = 1; 	else if Catholic16 = . or Catholic = . then Cath_leave  = .;	else Cath_leave = 0;
+370        	if Catholic16 = 0 and Catholic = 1 then Cath_join  = 1; 	else if Catholic16 = . or Catholic = . then Cath_join  = .;		else Cath_join = 0;
+371        		/*PROTESTANT*/
+372        	if Protestant16 = 1 and Protestant = 1 then Prot_stay  = 1; 	else if Protestant16 = . or Protestant = . then Prot_stay  = .;		else Prot_stay = 0;
+373        	if Protestant16 = 1 and Protestant = 0 then Prot_leave  = 1; 	else if Protestant16 = . or Protestant = . then Prot_leave  = .;	else Prot_leave = 0;
+374        	if Protestant16 = 0 and Protestant = 1 then Prot_join  = 1; 	else if Protestant16 = . or Protestant = . then Prot_join  = .;		else Prot_join = 0;
+375        		/*NONE*/
+376        	if None16 = 1 and None = 1 then none_stay  = 1; 	else if None16 = . or None = . then none_stay  = .;		else none_stay = 0;
+377        	if None16 = 1 and None = 0 then none_leave  = 1; 	else if None16 = . or None = . then none_leave  = .;	else none_leave = 0;
+378        	if None16 = 0 and None = 1 then none_join  = 1; 	else if None16 = . or None = . then none_join  = .;		else none_join = 0;
+379        		/*OTHER*/
+380        	if Oth_Rel16 = 1 and Oth_Rel = 1 then Oth_stay  = 1; 	else if Oth_Rel16 = . or Oth_Rel = . then Oth_stay  = .;		else Oth_stay = 0;
+381        	if Oth_Rel16 = 1 and Oth_Rel = 0 then Oth_leave  = 1; 	else if Oth_Rel16 = . or Oth_Rel = . then Oth_leave  = .;		else Oth_leave = 0;
+382        	if Oth_Rel16 = 0 and Oth_Rel = 1 then Oth_join  = 1; 	else if Oth_Rel16 = . or Oth_Rel = . then Oth_join  = .;		else Oth_join = 0;
+383
+384        /*Three category Catholic religious change*/
+385        	if Cath_stay = 1 then Cath_change = 1;	else if Cath_leave = 1 then Cath_change = 2;	else if Cath_join = 1 then Cath_change = 3;	else Cath_change = .;
+386        	if Prot_stay = 1 then Prot_change = 1;	else if Prot_leave = 1 then Prot_change = 2;	else if Prot_join = 1 then Prot_change = 3;	else Prot_change = .;
+387        	if none_stay = 1 then none_change = 1;	else if none_leave = 1 then none_change = 2;	else if none_join = 1 then none_change = 3;	else none_change = .;
+388        	if Oth_stay = 1 then Oth_change = 1;	else if Oth_leave = 1 then Oth_change = 2;	else if Oth_join = 1 then Oth_change = 3;	else Oth_change = .;
+389
+390        Cath_change_="Placeholder";
+391        	if Cath_change=1 then Cath_change_="Stayed";
+392        	if Cath_change=2 then Cath_change_="Left";
+393        	if Cath_change=3 then Cath_change_="Joined";
+394        	if Cath_change=. then Cath_change_="";
+395        Prot_change_="Placeholder";
+396        	if Prot_change=1 then Prot_change_="Stayed";
+397        	if Prot_change=2 then Prot_change_="Left";
+398        	if Prot_change=3 then Prot_change_="Joined";
+399        	if Prot_change=. then Prot_change_="";
+400        None_change_="Placeholder";
+401        	if None_change=1 then None_change_="Stayed";
+402        	if None_change=2 then None_change_="Left";
+403        	if None_change=3 then None_change_="Joined";
+404        	if None_change=. then None_change_="";
+405        Oth_change_="Placeholder";
+406        	if Oth_change=1 then Oth_change_="Stayed";
+407        	if Oth_change=2 then Oth_change_="Left";
+408        	if Oth_change=3 then Oth_change_="Joined";
+409        	if Oth_change=. then Oth_change_="";
+410
+411        /*Immigrant generation*/
+412        mom_cit=.;
+413        if maborn<1 then mom_cit=.; if maborn=1 then mom_cit=1; if maborn=2 then mom_cit=0;
+414        dad_cit=.;
+415        if paborn<1 then dad_cit=.; if paborn=1 then dad_cit=1; if paborn=2 then dad_cit=0;
+416        gran_cit=.;
+417        if granborn<1 then gran_cit=.; if granborn=0 then gran_cit=1; if granborn>0 then gran_cit=0; /*any grandparent born outside US = 1*/
+418        im_gen="placeholder for immigrant generation";
+419
+420        /*
+421        The issue here is that this scheme only sees observation where there are not missing
+422        on any of the three variables GRANBORN, MABORN, and PABORN.
+423        The number of obs with non-missing MABORN and PABORN is 3,899.
+424        Adding GRANBORN as a requirement brings us down to 3,594 (305 obs lost) for these three variables.
+425
+426        the logic here is:
+427        non-immigrant 		= both parents and all four grandparents are born in the US.
+428        second generation 	= both parents born in US, at least one grandparent born outside US.
+429        first generation 	= at least one parent born outside US (regardless of where grandparents were born)
+430
+431        NOTE: there are some Rs in each category that are not themselves US citizens (according to the BORN variable).
+432        But I force them into the im_gen categories anyway:
+433        13 "non-immigrant" are non-citizens		(of 633 total)
+434        5 "second generation" are non-citizens	(of 2,319 total)
+435        21 "first generation" are non-citizens	(of 197 total)
+436
+437
+438        */
+439        /*This is the basic coding for immigrant generation.
+440        Using the "More thorough coding" information, we can add a couple more Rs at the end*/
+441        if mom_cit=1 & dad_cit=1 & gran_cit=1 then im_gen="1 non-immigrant";
+442        if mom_cit=1 & dad_cit=1 & gran_cit=0 then im_gen="2 second generation";
+443        if mom_cit=0 & dad_cit=1 & gran_cit^=. then im_gen="3 first generation";
+444        if mom_cit=1 & dad_cit=0 & gran_cit^=. then im_gen="3 first generation";
+445        /*clear out missings*/if im_gen="placeholder for immigrant generation" then im_gen="";
+446
+447        /*More thorough coding*/
+448        imgen_info="This is a placeholder to see what immigrant info we have";
+449
+450        if BORN<1 & mom_cit=. & dad_cit=. & gran_cit=. then imgen_info="all missing";
+451
+452        if BORN<1 & mom_cit=. & dad_cit=. & gran_cit^=. then imgen_info="have grand only";
+453        if BORN<1 & mom_cit=. & dad_cit^=. & gran_cit=. then imgen_info="have dad only";
+454        if BORN<1 & mom_cit^=. & dad_cit=. & gran_cit=. then imgen_info="have mom only";
+455        if BORN^<1 & mom_cit=. & dad_cit=. & gran_cit=. then imgen_info="have R only";
+456
+457        if BORN<1 & mom_cit=. & dad_cit^=. & gran_cit^=. then imgen_info="have dad, grand only";
+458        if BORN<1 & mom_cit^=. & dad_cit=. & gran_cit^=. then imgen_info="have mom, grand only";
+459        if BORN^<1 & mom_cit=. & dad_cit=. & gran_cit^=. then imgen_info="have R, grand only";
+460        if BORN<1 & mom_cit^=. & dad_cit^=. & gran_cit=. then imgen_info="have dad, mom only";
+461        if BORN^<1 & mom_cit^=. & dad_cit=. & gran_cit=. then imgen_info="have R, mom only";
+462        if BORN^<1 & mom_cit=. & dad_cit^=. & gran_cit=. then imgen_info="have R, dad only";
+463        if BORN^<1 & mom_cit=. & dad_cit=. & gran_cit^=. then imgen_info="have R, grand only";
+464
+465        if BORN<1 & mom_cit^=. & dad_cit^=. & gran_cit^=. then imgen_info="have mom, dad, grand only";
+466        if BORN^<1 & mom_cit=. & dad_cit^=. & gran_cit^=. then imgen_info="have R, dad, grand only";
+467        if BORN^<1 & mom_cit^=. & dad_cit=. & gran_cit^=. then imgen_info="have R, mom, grand only";
+468        if BORN^<1 & mom_cit^=. & dad_cit^=. & gran_cit=. then imgen_info="have R, mom, dad only";
+469
+470        if BORN^<1 & mom_cit^=. & dad_cit^=. & gran_cit^=. then imgen_info="have all";
+471
+472
+473        /* find the foreign-born of US parents (we are treating as "non-immigrant")*/
+474        im_gen2="placeholder for immigrant generation";
+475        if BORN=2 & mom_cit=1 & dad_cit=1 then im_gen2="foreign of US parents";
+476
+477
+478        /*Now we're going to add two groups back in: the "foreign of US parents" (we are treating as "non-immigrant") AND
+479        5 Respondents who are missing their own citizenship, but we have their parents'*/
+480        if im_gen2 = "foreign of US parents" then im_gen="1 non-immigrant";
+481        if imgen_info="have mom, dad, grand only" & mom_cit=1 & dad_cit=1 then im_gen="1 non-immigrant";
+482
+483
+484
+485
+486
+487        /*I used this variable only for testing */
+488        if BORN<1 then R_cit=.;
+489        if BORN=1 then R_cit=1;
+490        if BORN=2 then R_cit=0;
+491
+492
+493        /*TESTING to try to figure out Hout and Greeley logic
+494        HG_gen="placeholder for immigrant generation";
+495        if BORN = 1 then HG_gen="Native born";
+496        if BORN = 2 then HG_gen="Foreign-born";
+497        if BORN = 1 & mom_cit=1 & dad_cit=0 then HG_gen="Foreign-born parent";
+498        if BORN = 1 & mom_cit=0 & dad_cit=1 then HG_gen="Foreign-born parent";
+499        if BORN = 1 & mom_cit=1 & dad_cit=1 then HG_gen="Generation 3";
+500        if BORN = 1 & mom_cit=1 & dad_cit=1 & gran_cit=0 then HG_gen="Generation 4+";
+501        */
+502        /*CHECKING ON THIS VARIABLE*/
+503        incom16_dum=.;
+504        if incom16<0 then incom16_dum=.;
+505        if incom16>0 & incom16<7 then incom16_dum=incom16; /*7=institutionalized (0 in 2021)*/
+506
+507        incom16_dum_="Placeholder for the income at 16 var";
+508        if incom16=1 then incom16_dum_="1 Far below average";
+509        if incom16=2 then incom16_dum_="2 Below average";
+510        if incom16=3 then incom16_dum_="3 Average";
+511        if incom16=4 then incom16_dum_="4 Above average";
+512        if incom16=5 then incom16_dum_="5 Far above average";
+513        if incom16<0 then incom16_dum_="";
+514        if incom16=7 then incom16_dum_="";
+515
+516        DAD_deg="MISSING1234";
+517        if PADEG=. then DAD_deg="";
+518        if PADEG<0 then DAD_deg="";
+519        if PADEG=0 then DAD_deg="1 <HS";
+520        if PADEG=1 then DAD_deg="2 HS, AA";
+521        if PADEG=2 then DAD_deg="2 HS, AA";
+522        if PADEG=3 then DAD_deg="3 BA, BA+";
+523        if PADEG=4 then DAD_deg="3 BA, BA+";
+524
+525        /*"Father's Prestige Score" (PAPRES10) 2021
+526        min: 16
+527        1st quartile: 35
+528        median (2nd quartile) 44
+529        mean: 47.99
+530        3rd quartile 52
+531        max 80
+532        std 13.14
+533        */
+534        DADpres=0;
+535        if PAPRES10<0 then DADpres=.;
+536        if PAPRES10>15 & PAPRES10<36 then DADpres=1;
+537        if PAPRES10>35 & PAPRES10<45 then DADpres=2;
+538        if PAPRES10>44 & PAPRES10<53 then DADpres=3;
+539        if PAPRES10>52 then DADpres=4;
+540
+541        city16="placeholder for city16";
+542        if RES16<1 then city16="";
+543        if RES16=1 then city16="Rural";
+544        if RES16=2 then city16="Rural";
+545        if RES16=3 then city16="Town";
+546        if RES16=4 then city16="Town";
+547        if RES16=5 then city16="City";
+548        if RES16=6 then city16="City";
+549        if city16="placeholder for city16" then city16="";
+550
+551        Prot_type="unknown placeholder";
+552
+553
+554        /*RELTRAD2 Coding (adapted from Cyrus's STATA code)
+555        Essentially, we start by coding the RELTRAD scheme then make
+556        an adjustment at the end to recategorize the Black Protestants.
+557
+558        Some NOTES about this coding scheme:
+559
+560        Fortunately, in GSS2021 DENOM=123 count is 0, so we don't have to worry about
+561        recoding "Catholic" (see Steensland note "a" on pg 116)
+562
+563        Steensland et al. doesn't say how they coded DENOM=70 (non-denom) where ATTEND <4.
+564        They only say that they were NOT coded as "Conservative". So, by process of
+565        elimination, I code them as "Mainline".
+566        I also code DENOM=70 (non-denom) where ATTEND=. as "Mainline";
+567        (interestingly, this implicitly assumes that the more you go to a non-denom church,
+568        the more conservative you are).
+569
+570        */
+571        /*Using variable "DENOM" and "RELIG"*/
+572        if DENOM=11 & RACE^=2 then Prot_type="Mainline";
+573        if DENOM=30 then Prot_type="Mainline";
+574        if DENOM=50 then Prot_type="Mainline";
+575        if DENOM=35 then Prot_type="Mainline";
+576        if DENOM=31 then Prot_type="Mainline";
+577        if DENOM=38 then Prot_type="Mainline";
+578        if DENOM=28 & RACE^=2 then Prot_type="Mainline";
+579        if DENOM=40 then Prot_type="Mainline";
+580        if DENOM=48 then Prot_type="Mainline";
+581        if DENOM=43 then Prot_type="Mainline";
+582        if DENOM=22 then Prot_type="Mainline";
+583        if DENOM=41 then Prot_type="Mainline";
+584        if DENOM=10 & RACE^=2 then Prot_type="Conservative";
+585        if DENOM=18 & RACE^=2 then Prot_type="Conservative";
+586        if DENOM=32 then Prot_type="Conservative";
+587        if DENOM=15 & RACE^=2 then Prot_type="Conservative";
+588        if DENOM=34 then Prot_type="Conservative";
+589        if DENOM=23 & RACE^=2 then Prot_type="Conservative";
+590        if DENOM=42 then Prot_type="Conservative";
+591        if DENOM=14 & RACE^=2 then Prot_type="Conservative";
+592        if DENOM=33 then Prot_type="Conservative";
+593        if DENOM=20 then Prot_type="Black Protestant";
+594        if DENOM=21 then Prot_type="Black Protestant";
+595        if DENOM=10 & RACE=2 then Prot_type="Black Protestant";
+596        if DENOM=11 & RACE=2 then Prot_type="Black Protestant";
+597        if DENOM=18 & RACE=2 then Prot_type="Black Protestant";
+598        if DENOM=28 & RACE=2 then Prot_type="Black Protestant";
+599        if DENOM=12 then Prot_type="Black Protestant";
+600        if DENOM=13 then Prot_type="Black Protestant";
+601        if DENOM=15 & RACE=2 then Prot_type="Black Protestant";
+602        if DENOM=23 & RACE=2 then Prot_type="Black Protestant";
+603        if DENOM=14 & RACE=2 then Prot_type="Black Protestant";
+604        				if DENOM=70 & ATTEND<0 then Prot_type="Mainline";
+605        				if DENOM=70 & ATTEND=0 then Prot_type="Mainline";
+606        				if DENOM=70 & ATTEND=1 then Prot_type="Mainline";
+607        				if DENOM=70 & ATTEND=2 then Prot_type="Mainline";
+608        				if DENOM=70 & ATTEND=3 then Prot_type="Mainline";
+609        		if DENOM=70 & ATTEND = 4 then Prot_type="Conservative";
+610        		if DENOM=70 & ATTEND = 5 then Prot_type="Conservative";
+611        		if DENOM=70 & ATTEND = 6 then Prot_type="Conservative";
+612        		if DENOM=70 & ATTEND = 7 then Prot_type="Conservative";
+613        		if DENOM=70 & ATTEND = 8 then Prot_type="Conservative";
+614        				if DENOM=11 & ATTEND<0 then Prot_type="Mainline";
+615        				if DENOM=11 & ATTEND=0 then Prot_type="Mainline";
+616        				if DENOM=11 & ATTEND=1 then Prot_type="Mainline";
+617        				if DENOM=11 & ATTEND=2 then Prot_type="Mainline";
+618        				if DENOM=11 & ATTEND=3 then Prot_type="Mainline";
+619        		if RELIG=11 & ATTEND = 4 then Prot_type="Conservative";
+620        		if RELIG=11 & ATTEND = 5 then Prot_type="Conservative";
+621        		if RELIG=11 & ATTEND = 6 then Prot_type="Conservative";
+622        		if RELIG=11 & ATTEND = 7 then Prot_type="Conservative";
+623        		if RELIG=11 & ATTEND = 8 then Prot_type="Conservative";
+624        				if DENOM=13 & ATTEND<0 then Prot_type="Mainline";
+625        				if DENOM=13 & ATTEND=0 then Prot_type="Mainline";
+626        				if DENOM=13 & ATTEND=1 then Prot_type="Mainline";
+627        				if DENOM=13 & ATTEND=2 then Prot_type="Mainline";
+628        				if DENOM=13 & ATTEND=3 then Prot_type="Mainline";
+629        		if RELIG=13 & ATTEND = 4 then Prot_type="Conservative";
+630        		if RELIG=13 & ATTEND = 5 then Prot_type="Conservative";
+631        		if RELIG=13 & ATTEND = 6 then Prot_type="Conservative";
+632        		if RELIG=13 & ATTEND = 7 then Prot_type="Conservative";
+633        		if RELIG=13 & ATTEND = 8 then Prot_type="Conservative";
+634        /*Using variable "OTHER"*/
+635        if OTHER=15 then Prot_type="Black Protestant";
+636        if OTHER=14 then Prot_type="Black Protestant";
+637        if OTHER=128 then Prot_type="Black Protestant";
+638        if OTHER=37 then Prot_type="Black Protestant";
+639        if OTHER=38 then Prot_type="Black Protestant";
+640        if OTHER=7 then Prot_type="Black Protestant";
+641        if OTHER=88 then Prot_type="Black Protestant";
+642        if OTHER=98 then Prot_type="Black Protestant";
+643        if OTHER=56 then Prot_type="Black Protestant";
+644        if OTHER=104 then Prot_type="Black Protestant";
+645
+646        if OTHER=103 then Prot_type="Black Protestant";
+647        if OTHER=133 then Prot_type="Black Protestant";
+648        if OTHER=78 then Prot_type="Black Protestant";
+649        if OTHER=79 then Prot_type="Black Protestant";
+650        if OTHER=21 then Prot_type="Black Protestant";
+651        if OTHER=85 then Prot_type="Black Protestant";
+652        if OTHER=86 then Prot_type="Black Protestant";
+653        if OTHER=87 then Prot_type="Black Protestant";
+654        if OTHER=99 then Prot_type="Mainline";
+655        if OTHER=19 then Prot_type="Mainline";
+656        if OTHER=25 then Prot_type="Mainline";
+657        if OTHER=40 then Prot_type="Mainline";
+658        if OTHER=44 then Prot_type="Mainline";
+659        if OTHER=46 then Prot_type="Mainline";
+660        if OTHER=49 then Prot_type="Mainline";
+661        if OTHER=48 then Prot_type="Mainline";
+662        if OTHER=50 then Prot_type="Mainline";
+663        if OTHER=54 then Prot_type="Mainline";
+664        if OTHER=89 then Prot_type="Mainline";
+665        if OTHER=1 then Prot_type="Mainline";
+666        if OTHER=105 then Prot_type="Mainline";
+667        if OTHER=8 then Prot_type="Mainline";
+668        if OTHER=70 then Prot_type="Mainline";
+669        if OTHER=71 then Prot_type="Mainline";
+670        if OTHER=73 then Prot_type="Mainline";
+671        if OTHER=72 then Prot_type="Mainline";
+672        if OTHER=148 then Prot_type="Mainline";
+673        if OTHER=23 then Prot_type="Mainline";
+674        if OTHER=119 then Prot_type="Mainline";
+675        if OTHER=81 then Prot_type="Mainline";
+676        if OTHER=96 then Prot_type="Mainline";
+677        if OTHER=10 then Prot_type="Conservative";
+678        if OTHER=111 then Prot_type="Conservative";
+679        if OTHER=107 then Prot_type="Conservative";
+680        if OTHER=138 then Prot_type="Conservative";
+681        if OTHER=12 then Prot_type="Conservative";
+682        if OTHER=109 then Prot_type="Conservative";
+683        if OTHER=20 then Prot_type="Conservative";
+684        if OTHER=22 then Prot_type="Conservative";
+685        if OTHER=132 then Prot_type="Conservative";
+686        if OTHER=110 then Prot_type="Conservative";
+687        if OTHER=122 then Prot_type="Conservative";
+688        if OTHER=102 then Prot_type="Conservative";
+689        if OTHER=135 then Prot_type="Conservative";
+690        if OTHER=108 then Prot_type="Conservative";
+691        if OTHER=29 then Prot_type="Conservative";
+692        if OTHER=9 then Prot_type="Conservative";
+693        if OTHER=125 then Prot_type="Conservative";
+694        if OTHER=28 then Prot_type="Conservative";
+695        if OTHER=31 then Prot_type="Conservative";
+696        if OTHER=32 then Prot_type="Conservative";
+697        if OTHER=26 then Prot_type="Conservative";
+698        if OTHER=101 then Prot_type="Conservative";
+699        if OTHER=36 then Prot_type="Conservative";
+700        if OTHER=35 then Prot_type="Conservative";
+701        if OTHER=34 then Prot_type="Conservative";
+702        if OTHER=127 then Prot_type="Conservative";
+703        if OTHER=121 then Prot_type="Conservative";
+704        if OTHER=5 then Prot_type="Conservative";
+705        if OTHER=116 then Prot_type="Conservative";
+706        if OTHER=39 then Prot_type="Conservative";
+707        if OTHER=41 then Prot_type="Conservative";
+708        if OTHER=42 then Prot_type="Conservative";
+709        if OTHER=43 then Prot_type="Conservative";
+710        if OTHER=2 then Prot_type="Conservative";
+711        if OTHER=91 then Prot_type="Conservative";
+712        if OTHER=45 then Prot_type="Conservative";
+713        if OTHER=47 then Prot_type="Conservative";
+714        if OTHER=112 then Prot_type="Conservative";
+715        if OTHER=120 then Prot_type="Conservative";
+716        if OTHER=139 then Prot_type="Conservative";
+717        if OTHER=124 then Prot_type="Conservative";
+718        if OTHER=51 then Prot_type="Conservative";
+719        if OTHER=53 then Prot_type="Conservative";
+720        if OTHER=13 then Prot_type="Conservative";
+721        if OTHER=16 then Prot_type="Conservative";
+722        if OTHER=52 then Prot_type="Conservative";
+723        if OTHER=100 then Prot_type="Conservative";
+724        if OTHER=90 then Prot_type="Conservative";
+725        if OTHER=18 then Prot_type="Conservative";
+726        if OTHER=55 then Prot_type="Conservative";
+727        if OTHER=24 then Prot_type="Conservative";
+728        if OTHER=3 then Prot_type="Conservative";
+729        if OTHER=134 then Prot_type="Conservative";
+730        if OTHER=146 then Prot_type="Conservative";
+731        if OTHER=129 then Prot_type="Conservative";
+732        if OTHER=131 then Prot_type="Conservative";
+733        if OTHER=63 then Prot_type="Conservative";
+734        if OTHER=115 then Prot_type="Conservative";
+735
+736        if OTHER=117 then Prot_type="Conservative";
+737        if OTHER=92 then Prot_type="Conservative";
+738        if OTHER=65 then Prot_type="Conservative";
+739        if OTHER=6 then Prot_type="Conservative";
+740        if OTHER=27 then Prot_type="Conservative";
+741        if OTHER=97 then Prot_type="Conservative";
+742        if OTHER=68 then Prot_type="Conservative";
+743        if OTHER=66 then Prot_type="Conservative";
+744        if OTHER=67 then Prot_type="Conservative";
+745        if OTHER=69 then Prot_type="Conservative";
+746        if OTHER=140 then Prot_type="Conservative";
+747        if OTHER=57 then Prot_type="Conservative";
+748        if OTHER=133 then Prot_type="Conservative";
+749        if OTHER=76 then Prot_type="Conservative";
+750        if OTHER=77 then Prot_type="Conservative";
+751        if OTHER=94 then Prot_type="Conservative";
+752        if OTHER=106 then Prot_type="Conservative";
+753        if OTHER=118 then Prot_type="Conservative";
+754        if OTHER=83 then Prot_type="Conservative";
+755        if OTHER=84 then Prot_type="Conservative";
+756        /*Other Affiliation (Conservative Nontraditional)*/
+757        if OTHER=30 then Prot_type="Conservative";
+758        if OTHER=33 then Prot_type="Conservative";
+759        if OTHER=145 then Prot_type="Conservative";
+760        if OTHER=114 then Prot_type="Conservative";
+761        if OTHER=58 then Prot_type="Conservative";
+762        if OTHER=62 then Prot_type="Conservative";
+763        if OTHER=59 then Prot_type="Conservative";
+764        if OTHER=60 then Prot_type="Conservative";
+765        if OTHER=61 then Prot_type="Conservative";
+766        if OTHER=64 then Prot_type="Conservative";
+767        if OTHER=130 then Prot_type="Conservative";
+768        if OTHER=113 then Prot_type="Conservative";
+769        /*Other Affiliation (Liberal Nontraditional)*/
+770        if OTHER=29 then Prot_type="Mainline";
+771        if OTHER=17 then Prot_type="Mainline";
+772        if OTHER=75 then Prot_type="Mainline";
+773        if OTHER=136 then Prot_type="Mainline";
+774        if OTHER=141 then Prot_type="Mainline";
+775        if OTHER=74 then Prot_type="Mainline";
+776        if OTHER=11 then Prot_type="Mainline";
+777        if OTHER=80 then Prot_type="Mainline";
+778        if OTHER=82 then Prot_type="Mainline";
+779        if OTHER=95 then Prot_type="Mainline";
+780
+781        /*cleaning up some idiosyncratic coding where order might matter, etc*/
+782        if OTHER=93 then Prot_type="Conservative";
+783        if OTHER=93 & RACE=2 then Prot_type="Black Protestant";
+784
+785         /*Other=162 wasn't in Steensland, but it's an LDS church*/
+786        if OTHER=162 then Prot_type="Conservative";
+787
+788        /*Vineyard church isn't in Steensland, but its evangelical, code 176*/
+789        if OTHER=176 then Prot_type="Conservative";
+790
+791        /*Alliance World Fellowship isn't in Steensland, but its evangelical, code 182*/
+792        if OTHER=182 then Prot_type="Conservative";
+793
+794        /*Some kind of typo? There is no 219 so I'm using Religion at 16 (RELIG16) to fill in:*/
+795        if OTHER=219 then Prot_Type="Mainline"; /*only one observation*/
+796
+797        /*Let's remove my placeholder before fixing the missings*/
+798        if Prot_type="unknown placeholder" then Prot_type="";
+799
+800        /*For the rest, we don't have any denomination info. There are two groups
+801        of "RELIG"-only respondents:
+802        First group: "Inter-Nondenominational"
+803        Second group: "Protestant"
+804
+805        I consider what Steensland et al. says on pg 297-298 for my coding scheme:
+806
+807        "... [we assign] nondenom/no-denom to the evangelical Protestant category
+808        if they attend church 'about once a month' or more'.
+809        >> so, the first group should be coded as "Mainline" or "Conservative" based
+810        on the ATTEND variable.
+811
+812        "...[there is a] nondenominational movement among evangelicals [but not] among
+813        mainline Protestants."
+814        >> so, the second group will be coded as "Mainline"*/
+815        if Prot_type="" & RELIG=1  then Prot_type="Mainline";
+816        if Prot_type="" & RELIG=13 & ATTEND>3 then Prot_type="Conservative";
+817        if Prot_type="" & RELIG=13 & ATTEND<4 then Prot_type="Mainline";
+818
+819
+820        /*Just to stay organized, I create a 6-category dummy that will become RELTRAD2,
+821        basically, it's RELTRAD2 except the Black Protestants haven't been sorted into
+822        their Conservative/Mainline categories*/
+823
+824        Trad_sixcat_="unknown placeholder for Trad_sixcat_";
+825        if Tradition="Catholic" then Trad_sixcat_="Catholic";
+826        if Tradition="Protestant" & Prot_Type="Mainline" then Trad_sixcat_="Mainline";
+827        if Tradition="Protestant" & Prot_Type="Conservative" then Trad_sixcat_="Conservative";
+828        if Tradition="None" then Trad_sixcat_="None";
+829        if Tradition="Other Rel" then Trad_sixcat_="Other";
+830        if Tradition="Protestant" & Prot_Type="Black Protestant" then Trad_sixcat_="Black Protestant";
+831
+832        /*Now clear the empties*/
+833        if Trad_sixcat_="unknown placeholder for Trad_sixcat_" then Trad_sixcat_="";
+834
+835        /*Now sort the Black Protestants into Conservative/Mainline*/
+836        reltrad2=Trad_sixcat_;
+837        if Prot_type = "Black Protestant" & relig=11 then reltrad2="Conservative";
+838        if Prot_type = "Black Protestant" & relig=13 then reltrad2="Conservative";
+839        if Prot_type = "Black Protestant" & denom=10 then reltrad2="Conservative";
+840        if Prot_type = "Black Protestant" & denom=12 then reltrad2="Conservative";
+841        if Prot_type = "Black Protestant" & denom=13 then reltrad2="Conservative";
+842        if Prot_type = "Black Protestant" & denom=14 then reltrad2="Conservative";
+843        if Prot_type = "Black Protestant" & denom=15 then reltrad2="Conservative";
+844        if Prot_type = "Black Protestant" & denom=18 then reltrad2="Conservative";
+845        if Prot_type = "Black Protestant" & denom=70 then reltrad2="Conservative";
+846        if Prot_type = "Black Protestant" & denom=60 then reltrad2="Conservative";
+847        if Prot_type = "Black Protestant" & denom=11 then reltrad2="Mainline";
+848        if Prot_type = "Black Protestant" & denom=20 then reltrad2="Mainline";
+849        if Prot_type = "Black Protestant" & denom=21 then reltrad2="Mainline";
+850        if Prot_type = "Black Protestant" & denom=23 then reltrad2="Mainline";
+851        if Prot_type = "Black Protestant" & denom=28 then reltrad2="Mainline";
+852
+853
+854        /*From earlier years, there are additional church codes. I looked up each one and categorized them
+855        based on Steensland and/or the church's self-description on their website.
+856        I started on this, but it's a lot to research for one chart.
+857        I think these are otherwise left blank (they are not included in the Steenslad scheme)*/
+858        /*if OTHER=123 then reltrad2=
+859        if OTHER=137 then reltrad2=
+860        if OTHER=143 then reltrad2=
+861        if OTHER=144 then reltrad2=
+862        if OTHER=150 then reltrad2=
+863        if OTHER=151 then reltrad2=
+864        if OTHER=152 then reltrad2=
+865        if OTHER=153 then reltrad2=
+866        if OTHER=154 then reltrad2=
+867        if OTHER=155 then reltrad2=
+868        if OTHER=157 then reltrad2=
+869        if OTHER=158 then reltrad2=
+870        if OTHER=159 then reltrad2=
+871        if OTHER=166 then reltrad2=
+872        if OTHER=167 then reltrad2=
+873        if OTHER=168 then reltrad2=
+874        if OTHER=169 then reltrad2=
+875        if OTHER=170 then reltrad2=
+876        if OTHER=171 then reltrad2=
+877        if OTHER=172 then reltrad2=
+878        if OTHER=173 then reltrad2=
+879        if OTHER=174 then reltrad2=
+880        if OTHER=175 then reltrad2=
+881        if OTHER=177 then reltrad2=
+882        if OTHER=178 then reltrad2=
+883        if OTHER=179 then reltrad2=
+884        if OTHER=180 then reltrad2=
+885        if OTHER=181 then reltrad2=
+886        if OTHER=185 then reltrad2=
+887        if OTHER=186 then reltrad2=
+888        if OTHER=187 then reltrad2=
+889        if OTHER=188 then reltrad2=
+890        if OTHER=191 then reltrad2=
+891        if OTHER=196 then reltrad2=
+892        if OTHER=197 then reltrad2=
+893        if OTHER=198 then reltrad2=
+894        if OTHER=201 then reltrad2=
+895        if OTHER=205 then reltrad2="Conservative";
+896        if OTHER=206 then reltrad2="Conservative";
+897        if OTHER=207 then reltrad2="Conservative";
+898        if OTHER=208 then reltrad2="Conservative";
+899        if OTHER=210 then reltrad2="Conservative"; *Black Protestant;
+900        if OTHER=211 then reltrad2="Mainline";
+901        if OTHER=212 then reltrad2="Conservative"; *Brunstad?;
+902        if OTHER=213 then reltrad2="Conservative";
+903        if OTHER=214 then reltrad2="Conservative"; *Black Protestant;
+904        if OTHER=215 then reltrad2="Conservative";
+905        */
+906
+907
+908
+909
+910
+911        Diddivorce=.;
+912        if MARITAL=1 then Diddivorce=0;
+913        if MARITAL=2 then Diddivorce=0;
+914        if MARITAL=4 then Diddivorce=0;
+915        if DIVORCE=1 then Diddivorce=1; /*recodes some MARITAL=1 or 2 to Diddivorce=1
+916        				and some MARITAL=4 to Diddivorce=1
+917        				because of the question dependency, which is what we want.
+918        				That is; it recodes "currently married"(1), "currently widowed"(2) and
+919        				"currently seperated" (4) as Diddivorce=1 which is what we want because,
+920        				although they are currently married, currently widowed, or currently
+921        				seperated, they have experienced divorce at some point previously.
+922        				In cases where DIVORCE^=1, then the respondent is simply currently
+923        				married (never been divorced), currently widowed (never been divorced),
+924        				or currently seperated (never been divorced); i.e., Diddivorce=0*/
+925        if MARITAL=3 then Diddivorce=1; /*These are folks who are simply "currently divorced"*/
+926        if MARITAL=5 then Diddivorce=.; /*These are the folks who are "never married" and so are omitted*/
+927
+928        actual_kids=CHILDS;
+929        if CHILDS<0 then actual_kids=.;
+930
+931        Rel_commit=.;
+932        if ATTEND >-1 & ATTEND<4 then Rel_commit=0;
+933        if ATTEND >3 then Rel_commit=1;
+934
+935        age_recode=age;
+936        	if age<18 then age_recode=.;
+937        CHILDLESS=.;
+938        	if age_recode>49 & CHILDS>0 then CHILDLESS=0;
+939        	if age_recode>49 & CHILDS=0 then CHILDLESS=1;
+940
+941        /*quality of life improvement: use number prefix to auto-reorder the frequency tables*/
+942        generation_=generation;
+943        if generation="Generation Z" then generation_="1 Gen Z";
+944        if generation="Millenial" then generation_="2 Mill";
+945        if generation="Generation X" then generation_="3 Gen X";
+946        if generation="Young Baby Boomer Generation" then generation_="4 Y BB";
+947        if generation="Old Baby Boomer Generation" then generation_="5 O BB";
+948        if generation="Silent Generation" then generation_="6 Silent";
+949        Trad_6cat=Trad_sixcat_;
+950        if Trad_sixcat_="Catholic" then Trad_6cat="1 Cath";
+951        if Trad_sixcat_="Mainline Protestant" then Trad_6cat="2 ML Prot";
+952        if Trad_sixcat_="Conservative Protestant" then Trad_6cat="3 Con Prot";
+953        if Trad_sixcat_="None" then Trad_6cat="4 None";
+954        if Trad_sixcat_="Other" then Trad_6cat="5 Oth";
+955        if Trad_sixcat_="Black Protestant" then Trad_6cat="6 BProt";
+956
+957        if reltrad2="Catholic" then reltrad2="1 Cath";
+958        if reltrad2="Mainline" then reltrad2="2 ML Prot";
+959        if reltrad2="Conservative" then reltrad2="3 Con Prot";
+960        if reltrad2="None" then reltrad2="4 None";
+961        if reltrad2="Other" then reltrad2="5 Oth";
+962
+963
+964        year_cat="placeholder for formatting";
+965        	if year>1971 & year <1982 then year_cat="1972-1978";
+966        	if year>1981 & year <1990 then year_cat="1980-1989";
+967        	if year>1989 & year <2000 then year_cat="1990-1998";
+968        	if year>1999 & year <2010 then year_cat="2000-2008";
+969        	if year>2009 & year <2019 then year_cat="2010-2018";
+970        	if year>2019 then year_cat="2021";
+971        year_cat_dum=.;
+972        if year_cat="1972-1978" then year_cat_dum=0;
+973        if year_cat="1980-1989" then year_cat_dum=1;
+974        if year_cat="1990-1998" then year_cat_dum=2;
+975        if year_cat="2000-2008" then year_cat_dum=3;
+976        if year_cat="2010-2018" then year_cat_dum=4;
+977        if year_cat="2021" then year_cat_dum=5;
+978
+979        generation_dum=.;
+980        if generation_="1 Gen Z" then generation_dum=5;
+981        if generation_="2 Mill" then generation_dum=4;
+982        if generation_="3 Gen X" then generation_dum=3;
+983        if generation_="4 Y BB" then generation_dum=2;
+984        if generation_="5 O BB" then generation_dum=1;
+985        if generation_="6 Silent" then generation_dum=0;
+986
+987        /*##############################
+988        New coding scheme:
+989        White Catholic (to be omitted)
+990
+991        Latino Catholic
+992        White MP
+993        White CP
+994        White None
+995        Latino Protestant
+996        Other
+997        */
+998
+999        New_Trad="placeholder for the variable New_Trad";
+1000       if Race_fourcat_="1 White" & reltrad2="1 Cath" then New_Trad="1 White Catholic";
+1001       if Race_fourcat_="1 White" & reltrad2="2 ML Prot" then New_Trad="3 White MP";
+1002       if Race_fourcat_="1 White" & reltrad2="3 Con Prot" then New_Trad="4 White CP";
+1003       if Race_fourcat_="1 White" & reltrad2="4 None" then New_Trad="5 White None";
+1004       if Race_fourcat_="1 White" & reltrad2="5 Oth" then New_Trad="7 All Other Trads";
+1005
+1006       if Race_fourcat_="2 Hispanic" & reltrad2="1 Cath" then New_Trad="2 Latino Catholic";
+1007       if Race_fourcat_="2 Hispanic" & reltrad2="2 ML Prot" then New_Trad="6 Latino Prot";
+1008       if Race_fourcat_="2 Hispanic" & reltrad2="3 Con Prot" then New_Trad="6 Latino Prot";
+1009       if Race_fourcat_="2 Hispanic" & reltrad2="4 None" then New_Trad="7 All Other Trads";
+1010       if Race_fourcat_="2 Hispanic" & reltrad2="5 Oth" then New_Trad="7 All Other Trads";
+1011
+1012       if Race_fourcat_="3 Black" & reltrad2="1 Cath" then New_Trad="7 All Other Trads";
+1013       if Race_fourcat_="3 Black" & reltrad2="2 ML Prot" then New_Trad="7 All Other Trads";
+1014       if Race_fourcat_="3 Black" & reltrad2="3 Con Prot" then New_Trad="7 All Other Trads";
+1015       if Race_fourcat_="3 Black" & reltrad2="4 None" then New_Trad="7 All Other Trads";
+1016       if Race_fourcat_="3 Black" & reltrad2="5 Oth" then New_Trad="7 All Other Trads";
+1017
+1018       if Race_fourcat_="4 Other Race" & reltrad2="1 Cath" then New_Trad="7 All Other Trads";
+1019       if Race_fourcat_="4 Other Race" & reltrad2="2 ML Prot" then New_Trad="7 All Other Trads";
+1020       if Race_fourcat_="4 Other Race" & reltrad2="3 Con Prot" then New_Trad="7 All Other Trads";
+1021       if Race_fourcat_="4 Other Race" & reltrad2="4 None" then New_Trad="7 All Other Trads";
+1022       if Race_fourcat_="4 Other Race" & reltrad2="5 Oth" then New_Trad="7 All Other Trads";
+1023
+1024       if New_Trad="placeholder for the variable New_Trad" then New_Trad="";
+1025
+1026
+1027       /*chapter 3 visuals*/
+1028       evermarried=.;
+1029       if marital<1 then evermarried=.;
+1030       	if marital>0 & marital<5 then evermarried=1;
+1031       	if marital=5 then evermarried=0;
+1032       /*
+1033       Cohabitate="placeholder for the cohabitate variable";
+1034       	if MARCOHAB<1 then Cohabitate="";
+1035       	if MARCOHAB=1 then Cohabitate="1 Married";
+1036       	if MARCOHAB=2 then Cohabitate="2 Not Married, cohab";
+1037       	if MARCOHAB=3 then Cohabitate="3 Not Married, no cohab";
+1038       	if MARCOHAB=4 then Cohabitate="";
+1039       */
+1040       Livetogether_unmarried=.;
+1041       	if MARCOHAB=1 then Livetogether_unmarried=0;
+1042       	if MARCOHAB=2 then Livetogether_unmarried=1;
+1043       SPOUSE_tradition="unknown tradition";
+1044       	if SPREL=1 then SPOUSE_tradition="Protestant";
+1045       	if SPREL=2 then SPOUSE_tradition="Catholic";
+1046       	if SPREL=3 then SPOUSE_tradition="Other Rel";
+1047       	if SPREL=4 then SPOUSE_tradition="None";
+1048       	if SPREL=5 then SPOUSE_tradition="Other Rel";
+1049       	if SPREL=6 then SPOUSE_tradition="Other Rel";
+1050       	if SPREL=7 then SPOUSE_tradition="Other Rel";
+1051       	if SPREL=8 then SPOUSE_tradition="Other Rel";
+1052       	if SPREL=9 then SPOUSE_tradition="Other Rel";
+1053       	if SPREL=10 then SPOUSE_tradition="Other Rel";
+1054       	if SPREL=11 then SPOUSE_tradition="Protestant";
+1055       	if SPREL=12 then SPOUSE_tradition="Other Rel";
+1056       	if SPREL=13 then SPOUSE_tradition="Protestant";
+1057       	if SPOUSE_tradition="unknown tradition" then SPOUSE_tradition="";
+1058       Matched_tradition=.;
+1059       	if Tradition = SPOUSE_tradition then Matched_tradition=1;
+1060       	if Tradition ^= SPOUSE_tradition then Matched_tradition=0;
+1061       	if Tradition="" then Matched_tradition=.;
+1062       	if SPOUSE_tradition="" then Matched_tradition=.;
+1063       		/*0 lt HS; 1 HS; 2 AA/JC; 3 BA; 4 Grad*/
+1064       	if spdeg>-1 then spouse_degree=spdeg;
+1065       	if degree>-1 then R_degree=degree;
+1066       bothcoll=.;
+1067       	if spouse_degree>2 & R_degree>2 then bothcoll=1;
+1068       	if spouse_degree<3 & R_degree<3 then bothcoll=0;
+1069       	if spouse_degree=. then bothcoll=.;
+1070       	if R_degree=. then bothcoll=.;
+1071       ed_homo =.;
+1072       	if spouse_degree>2 & R_degree>2 then ed_homo=1;
+1073       	if spouse_degree<3 & R_degree<3 then ed_homo=1;
+1074       	if spouse_degree>2 & R_degree>3 then ed_homo=0;
+1075       	if spouse_degree<3 & R_degree>2 then ed_homo=0;
+1076       idealkids=CHLDIDEL;
+1077       	if CHLDIDEL<0 then idealkids=.;
+1078       idealkids_="placeholder for idealkids char";
+1079       	if idealkids=0 then idealkids_="1 Two or fewer";
+1080       	if idealkids=1 then idealkids_="1 Two or fewer";
+1081       	if idealkids=2 then idealkids_="1 Two or fewer";
+1082       	if idealkids=3 then idealkids_="2 Three or Four";
+1083       	if idealkids=4 then idealkids_="2 Three or Four";
+1084       	if idealkids=5 then idealkids_="3 Five or more";
+1085       	if idealkids=6 then idealkids_="3 Five or more";
+1086       	if idealkids=7 then idealkids_="3 Five or more";
+1087       	if idealkids=8 then idealkids_="4 As many as you want";
+1088       	if idealkids_="placeholder for idealkids char" then idealkids_="";
+1089       morethantwo=.;
+1090       	if idealkids<3 then morethantwo=0;
+1091       	if idealkids>2 then morethantwo=1;
+1092       	if idealkids=8 then morethantwo=.;
+1093       agekdbrn_cat="placeholder for agekdbrn_cat";
+1094       	if agekdbrn<0 then agekdbrn_cat="";
+1095       	if agekdbrn>8 & agekdbrn<18  then agekdbrn_cat="1 9 to 17";
+1096       	if agekdbrn>17 & agekdbrn<26 then agekdbrn_cat="2 18 to 25";
+1097       	if agekdbrn>25 & agekdbrn<31 then agekdbrn_cat="3 26 to 30";
+1098       	if agekdbrn>30 & agekdbrn<36 then agekdbrn_cat="4 31 to 35";
+1099       	if agekdbrn>35 & agekdbrn<41 then agekdbrn_cat="5 36 to 40";
+1100       	if agekdbrn>40 then agekdbrn_cat="6 41 or older";
+1101       	if educ <0 then edlevel=.;
+1102       	if educ>=0 & educ<12 then edlevel=0;	/*less than HS*/
+1103       	if educ=12 then edlevel=1; 				/*HS*/
+1104       	if educ>12 & educ<16 then edlevel=2;	/*some college*/
+1105       	if educ=16 then edlevel=3;				/*College*/
+1106       	if educ>16 then edlevel=4;				/*Grad school*/
+1107       fulltime=.;
+1108       	if hrs1>0 & hrs1<40 then fulltime=0;
+1109       	if hrs1>39 then fulltime=1;
+1110       Spouse_works=.;
+1111       	if spwrksta=1 | spwrksta=2 then Spouse_works=1;
+1112       	if spwrksta>2 then Spouse_works=0;
+1113
+1114       if coneduc=1 then conf_ed="Great deal of conf in educ";
+1115       if coneduc=2 then conf_ed="only some conf in educ";
+1116       if coneduc=3 then conf_ed="hardly any conf in educ";
+1117       if coneduc<1 then conf_ed="";
+1118       if coneduc=1 then conf_ed_dum=1;
+1119       if coneduc>1 then conf_ed_dum=0;
+1120       if coneduc=3 then noconf_ed_dum=1;
+1121       if coneduc=2 then noconf_ed_dum=0;
+1122       if coneduc=1 then noconf_ed_dum=0;
+1123       if educ <0 then edlevel=.;
+1124       if educ>=0 & educ<12 then edlevel=0;	/*less than HS*/
+1125       if educ=12 then edlevel=1; 				/*HS*/
+1126       if educ>12 & educ<16 then edlevel=2;	/*some college*/
+1127       if educ=16 then edlevel=3;				/*College*/
+1128       if educ>16 then edlevel=4;				/*Grad school*/
+1129
+1130       educ2=.;
+1131       if edlevel=0 then educ2=0;
+1132       if edlevel=1 then educ2=0;
+1133       if edlevel=2 then educ2=0;
+1134       if edlevel=3 then educ2=1;
+1135       if edlevel=4 then educ2=1;
+1136
+1137       RHoursPerWeek=hrs1;
+1138       SHoursPerWeek=sphrs1;
+1139       if hrs1<0 then RHoursPerWeek=.;
+1140       if hrs1=. then RHoursPerWeek=.;
+1141       if sphrs1<0 then SHoursPerWeek=.;
+1142       if sphrs1=. then SHoursPerWeek=.;
+1143       /*#####################
+1144       The missings are counting as zeroes for some reason? So I'm hardcoding the missing
+1145       ################################*/
+1146
+1147       if RHoursPerWeek<10 then R_nonwork=1;
+1148       	if RHoursPerWeek=. then R_nonwork=.;
+1149       if RHoursPerWeek>34 then R_full=1;
+1150       	if RHoursPerWeek=. then R_full=.;
+1151       if RHoursPerWeek>9 & RHoursPerWeek<35 then R_part=1;
+1152       	if RHoursPerWeek=. then R_part=.;
+1153
+1154       if SHoursPerWeek<10 then S_nonwork=1;
+1155       	if SHoursPerWeek<10 then S_nonwork=.;
+1156       if SHoursPerWeek>34 then S_full=1;
+1157       	if SHoursPerWeek<10 then S_full=.;
+1158       if SHoursPerWeek>9 & SHoursPerWeek<35 then S_part=1;
+1159       	if SHoursPerWeek<10 then S_part=.;
+1160
+1161       if R_nonwork=1 & 	S_nonwork=1 then laborcat="NonWorker";
+1162       if R_full=1 & 		S_nonwork=1 then laborcat="Tradition";
+1163       if R_part=1 & 		S_nonwork=1 then laborcat="Tradition";
+1164       if R_full=1 & 		S_part=1 then laborcat="NeoTrad";
+1165       if R_full=1 & 		S_full=1 then laborcat="Dual";
+1166       if R_part=1 & 		S_part=1 then laborcat="Dual";
+1167       if R_nonwork=1 & 	S_full=1 then laborcat="Prog";
+1168       if R_nonwork=1 & 	S_part=1 then laborcat="Prog";
+1169       if R_part=1 & 		S_full=1 then laborcat="NeoProg";
+1170
+1171
+1172
+1173       labor3cat_="placeholder for laborcat";
+1174       if laborcat="Tradition" then labor3cat_="Traditional";
+1175       if laborcat="NeoTrad" then labor3cat_="NeoTrad";
+1176       if laborcat="Dual" then labor3cat_="Dual";
+1177       if labor3cat_="placeholder for laborcat" then labor3cat_="";
+1178
+1179
+1180       Owns_house=.;
+1181       if DWELOWN=1 then Owns_house=1;
+1182       if DWELOWN=2 then Owns_house=0;
+1183       if DWELOWN=3 then Owne_house=0;
+1184
+1185       if CLASS1>0 then R_class=CLASS1;
+1186       if ENDSMEET>0 then makeendsmeet=ENDSMEET;
+1187
+1188       /*CHAPTER 4*/
+1189       if coneduc=1 then conf_ed="Great deal of conf in educ";
+1190       if coneduc=2 then conf_ed="only some conf in educ";
+1191       if coneduc=3 then conf_ed="hardly any conf in educ";
+1192       if coneduc<1 then conf_ed="";
+1193       if coneduc=1 then conf_ed_dum=1;
+1194       if coneduc>1 then conf_ed_dum=0;
+1195       if coneduc=3 then noconf_ed_dum=1;
+1196       if coneduc=2 then noconf_ed_dum=0;
+1197       if coneduc=1 then noconf_ed_dum=0;
+1198       if educ <0 then edlevel=.;
+1199       if educ>=0 & educ<12 then edlevel=0;	/*less than HS*/
+1200       if educ=12 then edlevel=1; 				/*HS*/
+1201       if educ>12 & educ<16 then edlevel=2;	/*some college*/
+1202       if educ=16 then edlevel=3;				/*College*/
+1203       if educ>16 then edlevel=4;				/*Grad school*/
+1204
+1205
+1206       ed_dum=.;
+1207       if edlevel=0 then ed_dum=0;
+1208       if edlevel=1 then ed_dum=0;
+1209       if edlevel=2 then ed_dum=0;
+1210       if edlevel=3 then ed_dum=1;
+1211       if edlevel=4 then ed_dum=1;
+1212       R_degree_dum=.;
+1213       if R_degree<3 then R_degree_dum=0;
+1214       if R_degree>2 then R_degree_dum=1;
+1215
+1216       RHoursPerWeek=hrs1;
+1217       SHoursPerWeek=sphrs1;
+1218       if hrs1<0 then RHoursPerWeek=.;
+1219       if hrs1=. then RHoursPerWeek=.;
+1220       if sphrs1<0 then SHoursPerWeek=.;
+1221       if sphrs1=. then SHoursPerWeek=.;
+1222       /*#####################
+1223       The missings are counting as zeroes for some reason? So I'm hardcoding the missing
+1224       ################################*/
+1225
+1226       if RHoursPerWeek<10 then R_nonwork=1;
+1227       	if RHoursPerWeek=. then R_nonwork=.;
+1228       if RHoursPerWeek>34 then R_full=1;
+1229       	if RHoursPerWeek=. then R_full=.;
+1230       if RHoursPerWeek>9 & RHoursPerWeek<35 then R_part=1;
+1231       	if RHoursPerWeek=. then R_part=.;
+1232
+1233       if SHoursPerWeek<10 then S_nonwork=1;
+1234       	if SHoursPerWeek<10 then S_nonwork=.;
+1235       if SHoursPerWeek>34 then S_full=1;
+1236       	if SHoursPerWeek<10 then S_full=.;
+1237       if SHoursPerWeek>9 & SHoursPerWeek<35 then S_part=1;
+1238       	if SHoursPerWeek<10 then S_part=.;
+1239
+1240       if R_nonwork=1 & 	S_nonwork=1 then laborcat="NonWorker";
+1241       if R_full=1 & 		S_nonwork=1 then laborcat="Tradition";
+1242       if R_part=1 & 		S_nonwork=1 then laborcat="Tradition";
+1243       if R_full=1 & 		S_part=1 then laborcat="NeoTrad";
+1244       if R_full=1 & 		S_full=1 then laborcat="Dual";
+1245       if R_part=1 & 		S_part=1 then laborcat="Dual";
+1246       if R_nonwork=1 & 	S_full=1 then laborcat="Prog";
+1247       if R_nonwork=1 & 	S_part=1 then laborcat="Prog";
+1248       if R_part=1 & 		S_full=1 then laborcat="NeoProg";
+1249       /*Add this control, per Lisa's request*/;
+1250       nonimm_dum=.;
+1251       if im_gen="1 non-immigrant" then nonimm_dum=1;
+1252       if im_gen="2 second generation" then nonimm_dum=0;
+1253       if im_gen="3 first generation" then nonimm_dum=0;
+1254
+1255       dual_inc=0;
+1256       if wrkstat=1 & spwrksta=1 then dual_inc=1;
+1257       if wrkstat=1 & spwrksta=2 then dual_inc=1;
+1258       if wrkstat=2 & spwrksta=1 then dual_inc=1;
+1259       if wrkstat=2 & spwrksta=2 then dual_inc=1;
+1260       if wrkstat<0 then dual_inc=.;
+1261       if spwrksta <0 then dual_inc=.;
+1262
+1263
+1264
+1265
+1266       labor3cat_="placeholder for laborcat";
+1267       if laborcat="Tradition" then labor3cat_="Traditional";
+1268       if laborcat="NeoTrad" then labor3cat_="NeoTrad";
+1269       if laborcat="Dual" then labor3cat_="Dual";
+1270       if labor3cat_="placeholder for laborcat" then labor3cat_="";
+1271
+1272
+1273       Owns_house=.;
+1274       if DWELOWN=1 then Owns_house=1;
+1275       if DWELOWN=2 then Owns_house=0;
+1276       if DWELOWN=3 then Owne_house=0;
+1277
+1278       if CLASS1>0 then R_class=CLASS1;
+1279       R_upperclass=0;
+1280       if CLASS1=5 then R_upperclass=1;
+1281       if CLASS1=6 then R_upperclass=1;
+1282       if CLASS1<0 then R_upperclass=.;
+1283       R_lowerclass=.;
+1284       if CLASS1=1 then R_lowerclass=1;
+1285       if CLASS1=2 then R_lowerclass=1;
+1286       if CLASS1>2 then R_lowerclass=0;
+1287
+1288       if ENDSMEET>0 then makeendsmeet=ENDSMEET;
+1289       easy_ends=.;
+1290       if ENDSMEET>3 then easy_ends=1;
+1291       if ENDSMEET<4 & ENDSMEET>0 then easy_ends=0;
+1292       hard_ends=.;
+1293       if ENDSMEET>2 then hard_ends=0;
+1294       if ENDSMEET=1 then hard_ends=1;
+1295       if ENDSMEET=2 then hard_ends=1;
+1296
+1297       /*Pardon the ugly code, but for some reason, when coding normally, some of the dummies didn't work?*/
+1298       income2021=.;
+1299       if CONINC=336 then income2021=1;	/* 1-999 */
+1300       if CONINC=1344 then income2021=2;	/* 1000 - 1,999 */
+1301       if CONINC=2352 then income2021=3;	/* 2,000-2,999 */
+1302       if CONINC=3024 then income2021=4;	/* 3,000-3,999 */
+1303       if CONINC>3024 & CONINC<4368/*3696*/ then income2021=5;	/* 4,000-4,999 */
+1304       if CONINC=4368 then income2021=6;	/* 5,000-5,999 */
+1305       if CONINC=5040 then income2021=7;	/* 6,000-6,999 */
+1306       if CONINC=6048 then income2021=8;	/* 7,000-7,999 */
+1307       if CONINC>6048 & CONINC<9240 /*7560*/ then income2021=9;	/* 8,000-8,999 */
+1308       if CONINC=9240 then income2021=10;	/* 9,000-9,999 */
+1309       if CONINC=10920 then income2021=11;	/* 10,000-10,999 */
+1310       if CONINC=12600 then income2021=12;	/* 12,000-14,999 */
+1311       if CONINC=14280 then income2021=13;	/* between */
+1312       if CONINC>14280 & CONINC<18480 /*15960*/ then income2021=14;	/* 15,000-19,999 */
+1313       if CONINC=18480 then income2021=15;	/* between */
+1314       if CONINC=21840 then income2021=16;	/* 20,000-24,999 */
+1315       if CONINC=25200 then income2021=17;	/* 25,000-29,999 */
+1316       if CONINC>25200 & CONINC<36960 /*30240*/ then income2021=18;	/* 30,000-39,999 */
+1317       if CONINC=36960 then income2021=19;	/* between */
+1318       if CONINC=45360 then income2021=20;	/* 40,000-49,999 */
+1319       if CONINC=55440 then income2021=21;	/* 50,000-74,999 */
+1320       if CONINC=67200 then income2021=22;	/* between */
+1321       if CONINC=80640 then income2021=23;	/* 75,000-99,999 */
+1322       if CONINC=94080 then income2021=24;	/* between */
+1323       if CONINC=107520 then income2021=25;	/* 100,000-999,999 */
+1324       if CONINC=168736.29696 then income2021=26;	/* higher */
+1325       poverty2021=.;
+1326       if income2021>16 then poverty2021=0;
+1327       if income2021<17 then poverty2021=1;
+1328       rich2021=.;
+1329       if income2021>22 then rich2021=1;
+1330       if income2021<23 then rich2021=0;
+1331
+1332       abovemedian2021=.;
+1333       if income2021>22 then abovemedian2021=1;
+1334       if income2021<23 then abovemedian2021=0;
+1335
+1336
+1337       /*this is my ad hoc "in poverty" code:
+1338       "in Poverty" depends on income level and how many people are in the household.
+1339       The income level we are using is already binned, so this coding isn't exact.
+1340       Where potential "in poverty" observations are omitted or "not in poverty" are
+1341       included due to binning, I note that in my code, below. We can adjust this
+1342       however we want.
+1343
+1344       HHPOP (number of people in household) is not asked in 2021, so I'm going to
+1345       estimate it by using the variables MARRIED, CHILDS, and AGE:
+1346       Married assumes R and spouse in household
+1347       Childs=number of kids
+1348       Age is used to filter kids of older adults who don't live at home anymore.
+1349       */
+1350       HHPOP_est=.;
+1351       if Married=1 then HHPOP_est=2;
+1352       if Married=0 then HHPOP_est=1;
+1353       if Livetogether_unmarried=1 then HHPOP_est=2;
+1354       if AGE<59 & CHILDS>0 then HHPOP_est=HHPOP_est + CHILDS;
+1355       /*max HHPOP is 10*/
+1356
+1357       /*In Poverty*/
+1358       inpov=0;
+1359       if HHPOP_est=1 & income2021<12 then inpov=1; /*cutoff is 12,880 and bins are 10-10,999 and 12-14,999 (11K-12K is already missing in GSS), so $11,000 to $12,880 are OMITTED*/
+1360       if HHPOP_est=2 & income2021<15 then inpov=1; /*cutoff is 17,420 and bin is 15-19,999, so 17,421 to 19,999 is INCLUDED*/
+1361       if HHPOP_est=3 & income2021<16 then inpov=1; /*cutoff is 21,960 and top of bin #15 is 19,999, so 20,000 to 21,960 is OMITTED*/
+1362       if HHPOP_est=4 & income2021<17 then inpov=1; /*cutoff is 26,500 and top of bin #16 is 25,000, so 25,000 to 26,500 is OMITTED*/
+1363       if HHPOP_est=5 & income2021<18 then inpov=1; /*cutoff is 31,040 and top of bin #17 is 29,999, so 30,000 to 31,040 is OMITTED*/
+1364       if HHPOP_est=6 & income2021<19 then inpov=1; /*cutoff is 35,580 and falls in the middle of bin #18 (30-39,999) so 35,581 to 39,999 is INCLUDED*/
+1365       if HHPOP_est=7 & income2021<20 then inpov=1; /*cutoff is 40,120, which is very close to bottom of bin #19: 40,000*/
+1366       if HHPOP_est=8 & income2021<21 then inpov=1; /*cutoff is 44,660 and falls in the middle of bin #20 (40-49,999) so 44,661 to 49,999 is INCLUDED*/
+1367       if HHPOP_est=9 & income2021<21 then inpov=1; /*cutoff is about 50K, which is the bottom of bin #21 */
+1368       if HHPOP_est=10 & income2021<21 then inpov=1; /*cutoff is about 55K, which is 5K over bottom of bin #21, so 50K-55K is OMITTED*/
+1369       if HHPOP_est=. then inpov=.;
+1370       if income2021=. then inpov=.;
+1371
+1372       /*Chapter 5
+1373
+1374       Introduce the idea of RELTRAD3 (for across time religious change using religion at age 16 and current religion
+1375       Y_RELTRAD3 = tradition at age 16
+1376       RELTRAD3 = tradition at time of survey (18+)
+1377       religion at age 16 has less information for CP/MP  differentiation criteria, so I make a RELTRAD2 with what we have for
+1378       RELIG16 and then use that same criteria for RELIG*/
+1379
+1380       /*New Tradition scheme that omits race and codes for religion at 16 with the available info*/
+1381
+1382       if DENOM=10 then RELTRAD3="Conservative";	/*streamlined from RELTRAD2*/
+1383       if DENOM=11 then RELTRAD3="Mainline"; 		/*streamlined from RELTRAD2*/
+1384       if DENOM=12 then RELTRAD3="Conservative";	/*streamlined from RELTRAD2*/
+1385       if DENOM=13 then RELTRAD3="Conservative";	/*streamlined from RELTRAD2*/ /*depends how much they attend, <=3 is mainline */
+1386
+1387       if RELTRAD2="1 Cath" then RELTRAD3="Catholic";
+1388       if RELTRAD2="4 None" then RELTRAD3="None";
+1389       if RELTRAD2="5 Oth" then RELTRAD3="Other";
+1390       /*if RELIG=2 then RELTRAD3="Catholic";
+1391       if RELIG=3 then RELTRAD3="Other";
+1392       if RELIG>4 & RELIG<11 then RELTRAD3="Other";
+1393       if RELIG=12 then RELTRAD3="Other";*/
+1394
+1395       if DENOM=14 then RELTRAD3="Conservative";	/*streamlined from RELTRAD2*/
+1396       if DENOM=15 then RELTRAD3="Conservative";	/*streamlined from RELTRAD2*/
+1397       if DENOM=18 then RELTRAD3="Conservative";	/*streamlined from RELTRAD2*/
+1398       if DENOM=20 then RELTRAD3="Mainline";		/*streamlined from RELTRAD2*/
+1399       if DENOM=21 then RELTRAD3="Mainline";		/*streamlined from RELTRAD2*/
+1400       /*23 black is mainline, 23 white is con:*/
+1401       if DENOM=23 & RACE^=2 then RELTRAD3="Conservative";
+1402       if Prot_type = "Black Protestant" & denom=23 then RELTRAD3="Mainline";
+1403       /*There are 31 Black DENOM=23 and 116 White DENOM=23 and 2 Other DENOM=23*/
+1404       if DENOM=22 then RELTRAD3="Mainline";
+1405       if DENOM=28 then RELTRAD3="Mainline";		/*streamlined from RELTRAD2*/
+1406       if DENOM=30 then RELTRAD3="Mainline";
+1407       if DENOM=31 then RELTRAD3="Mainline";
+1408       if DENOM=32 then RELTRAD3="Conservative";
+1409       if DENOM=33 then RELTRAD3="Conservative";
+1410       if DENOM=34 then RELTRAD3="Conservative";
+1411       if DENOM=35 then RELTRAD3="Mainline";
+1412       if DENOM=38 then RELTRAD3="Mainline";
+1413       if DENOM=40 then RELTRAD3="Mainline";
+1414       if DENOM=41 then RELTRAD3="Mainline";
+1415       if DENOM=42 then RELTRAD3="Conservative";
+1416       if DENOM=43 then RELTRAD3="Mainline";
+1417       if DENOM=48 then RELTRAD3="Mainline";
+1418       if DENOM=50 then RELTRAD3="Mainline";
+1419       if DENOM=60 then RELTRAD3="Conservative";	/*streamlined from RELTRAD2*/
+1420       if DENOM=70 & RACE^=1 then RELTRAD3="Conservative";
+1421       if DENOM=70 & ATTEND>3 then RELTRAD3="Conservative";
+1422       if DENOM=70 & ATTEND<4 & ATTEND>-1 then RELTRAD3="Mainline";
+1423       /*I follow the RELTRAD2 scheme of using attendance to
+1424       differentiate "non-denominational" for RELTRAD3.
+1425       For Y_RELTRAD3, though, if DENOM=70, there is no "ATTEND16"
+1426       so I just say that Y_RELTRAD3=RELTRAD3.*/
+1427       if OTHER=99 then RELTRAD3="Mainline";
+1428       if OTHER=19 then RELTRAD3="Mainline";
+1429       if OTHER=25 then RELTRAD3="Mainline";
+1430       if OTHER=40 then RELTRAD3="Mainline";
+1431       if OTHER=44 then RELTRAD3="Mainline";
+1432       if OTHER=46 then RELTRAD3="Mainline";
+1433       if OTHER=49 then RELTRAD3="Mainline";
+1434       if OTHER=48 then RELTRAD3="Mainline";
+1435       if OTHER=50 then RELTRAD3="Mainline";
+1436       if OTHER=54 then RELTRAD3="Mainline";
+1437       if OTHER=89 then RELTRAD3="Mainline";
+1438       if OTHER=1 then RELTRAD3="Mainline";
+1439       if OTHER=105 then RELTRAD3="Mainline";
+1440       if OTHER=8 then RELTRAD3="Mainline";
+1441       if OTHER=70 then RELTRAD3="Mainline";
+1442       if OTHER=71 then RELTRAD3="Mainline";
+1443       if OTHER=73 then RELTRAD3="Mainline";
+1444       if OTHER=72 then RELTRAD3="Mainline";
+1445       if OTHER=148 then RELTRAD3="Mainline";
+1446       if OTHER=23 then RELTRAD3="Mainline";
+1447       if OTHER=119 then RELTRAD3="Mainline";
+1448       if OTHER=81 then RELTRAD3="Mainline";
+1449       if OTHER=96 then RELTRAD3="Mainline";
+1450       if OTHER=10 then RELTRAD3="Conservative";
+1451       if OTHER=111 then RELTRAD3="Conservative";
+1452       if OTHER=107 then RELTRAD3="Conservative";
+1453       if OTHER=138 then RELTRAD3="Conservative";
+1454       if OTHER=12 then RELTRAD3="Conservative";
+1455       if OTHER=109 then RELTRAD3="Conservative";
+1456       if OTHER=20 then RELTRAD3="Conservative";
+1457       if OTHER=22 then RELTRAD3="Conservative";
+1458       if OTHER=132 then RELTRAD3="Conservative";
+1459       if OTHER=110 then RELTRAD3="Conservative";
+1460       if OTHER=122 then RELTRAD3="Conservative";
+1461       if OTHER=102 then RELTRAD3="Conservative";
+1462       if OTHER=135 then RELTRAD3="Conservative";
+1463       if OTHER=108 then RELTRAD3="Conservative";
+1464       if OTHER=29 then RELTRAD3="Conservative";
+1465       if OTHER=9 then RELTRAD3="Conservative";
+1466       if OTHER=125 then RELTRAD3="Conservative";
+1467       if OTHER=28 then RELTRAD3="Conservative";
+1468       if OTHER=31 then RELTRAD3="Conservative";
+1469       if OTHER=32 then RELTRAD3="Conservative";
+1470       if OTHER=26 then RELTRAD3="Conservative";
+1471       if OTHER=101 then RELTRAD3="Conservative";
+1472       if OTHER=36 then RELTRAD3="Conservative";
+1473       if OTHER=35 then RELTRAD3="Conservative";
+1474       if OTHER=34 then RELTRAD3="Conservative";
+1475       if OTHER=127 then RELTRAD3="Conservative";
+1476       if OTHER=121 then RELTRAD3="Conservative";
+1477       if OTHER=5 then RELTRAD3="Conservative";
+1478       if OTHER=116 then RELTRAD3="Conservative";
+1479       if OTHER=39 then RELTRAD3="Conservative";
+1480       if OTHER=41 then RELTRAD3="Conservative";
+1481       if OTHER=42 then RELTRAD3="Conservative";
+1482       if OTHER=43 then RELTRAD3="Conservative";
+1483       if OTHER=2 then RELTRAD3="Conservative";
+1484       if OTHER=91 then RELTRAD3="Conservative";
+1485       if OTHER=45 then RELTRAD3="Conservative";
+1486       if OTHER=47 then RELTRAD3="Conservative";
+1487       if OTHER=112 then RELTRAD3="Conservative";
+1488       if OTHER=120 then RELTRAD3="Conservative";
+1489       if OTHER=139 then RELTRAD3="Conservative";
+1490       if OTHER=124 then RELTRAD3="Conservative";
+1491       if OTHER=51 then RELTRAD3="Conservative";
+1492       if OTHER=53 then RELTRAD3="Conservative";
+1493       if OTHER=13 then RELTRAD3="Conservative";
+1494       if OTHER=16 then RELTRAD3="Conservative";
+1495       if OTHER=52 then RELTRAD3="Conservative";
+1496       if OTHER=100 then RELTRAD3="Conservative";
+1497       if OTHER=90 then RELTRAD3="Conservative";
+1498       if OTHER=18 then RELTRAD3="Conservative";
+1499       if OTHER=55 then RELTRAD3="Conservative";
+1500       if OTHER=24 then RELTRAD3="Conservative";
+1501       if OTHER=3 then RELTRAD3="Conservative";
+1502       if OTHER=134 then RELTRAD3="Conservative";
+1503       if OTHER=146 then RELTRAD3="Conservative";
+1504       if OTHER=129 then RELTRAD3="Conservative";
+1505       if OTHER=131 then RELTRAD3="Conservative";
+1506       if OTHER=63 then RELTRAD3="Conservative";
+1507       if OTHER=115 then RELTRAD3="Conservative";
+1508       if OTHER=117 then RELTRAD3="Conservative";
+1509       if OTHER=92 then RELTRAD3="Conservative";
+1510       if OTHER=65 then RELTRAD3="Conservative";
+1511       if OTHER=6 then RELTRAD3="Conservative";
+1512       if OTHER=27 then RELTRAD3="Conservative";
+1513       if OTHER=97 then RELTRAD3="Conservative";
+1514       if OTHER=68 then RELTRAD3="Conservative";
+1515       if OTHER=66 then RELTRAD3="Conservative";
+1516       if OTHER=67 then RELTRAD3="Conservative";
+1517       if OTHER=69 then RELTRAD3="Conservative";
+1518       if OTHER=140 then RELTRAD3="Conservative";
+1519       if OTHER=57 then RELTRAD3="Conservative";
+1520       if OTHER=133 then RELTRAD3="Conservative";
+1521       if OTHER=76 then RELTRAD3="Conservative";
+1522       if OTHER=77 then RELTRAD3="Conservative";
+1523       if OTHER=94 then RELTRAD3="Conservative";
+1524       if OTHER=106 then RELTRAD3="Conservative";
+1525       if OTHER=118 then RELTRAD3="Conservative";
+1526       if OTHER=83 then RELTRAD3="Conservative";
+1527       if OTHER=84 then RELTRAD3="Conservative";
+1528       /*Other Affiliation (Conservative Nontraditional)*/
+1529       if OTHER=30 then RELTRAD3="Conservative";
+1530       if OTHER=33 then RELTRAD3="Conservative";
+1531       if OTHER=145 then RELTRAD3="Conservative";
+1532       if OTHER=114 then RELTRAD3="Conservative";
+1533       if OTHER=58 then RELTRAD3="Conservative";
+1534       if OTHER=62 then RELTRAD3="Conservative";
+1535       if OTHER=59 then RELTRAD3="Conservative";
+1536       if OTHER=60 then RELTRAD3="Conservative";
+1537       if OTHER=61 then RELTRAD3="Conservative";
+1538       if OTHER=64 then RELTRAD3="Conservative";
+1539       if OTHER=130 then RELTRAD3="Conservative";
+1540       if OTHER=113 then RELTRAD3="Conservative";
+1541       /*Other Affiliation (Liberal Nontraditional)*/
+1542       if OTHER=29 then RELTRAD3="Mainline";
+1543       if OTHER=17 then RELTRAD3="Mainline";
+1544       if OTHER=75 then RELTRAD3="Mainline";
+1545       if OTHER=136 then RELTRAD3="Mainline";
+1546       if OTHER=141 then RELTRAD3="Mainline";
+1547       if OTHER=74 then RELTRAD3="Mainline";
+1548       if OTHER=11 then RELTRAD3="Mainline";
+1549       if OTHER=80 then RELTRAD3="Mainline";
+1550       if OTHER=82 then RELTRAD3="Mainline";
+1551       if OTHER=95 then RELTRAD3="Mainline";
+1552
+1553       /*cleaning up the missings, following the logic from RELTRAD2*/
+1554       if RELTRAD3="" & RELIG=1 then RELTRAD3="Mainline";
+1555       if RELTRAD3="" & RELIG=11 & DENOM=70 then RELTRAD3="Conservative";
+1556       if RELTRAD3="" & RELIG=11 & DENOM=. then RELTRAD3="Mainline";
+1557       if RELTRAD3="" & RELIG=13 then RELTRAD3="Conservative";
+1558       /*Now, for Y_RELTRAD3
+1559       Basically, run it through the same coding scheme except for DENOM16=70
+1560       where we have to copy DENOM=70 if the two are the same*/
+1561       /*************************************************************************************************************************/
+1562
+1563       if DENOM16=10 then Y_RELTRAD3="Conservative";
+1564       if DENOM16=11 then Y_RELTRAD3="Mainline";
+1565       if DENOM16=12 then Y_RELTRAD3="Conservative";
+1566       if DENOM16=13 then Y_RELTRAD3="Conservative";
+1567
+1568       if RELIG16=2 then Y_RELTRAD3="Catholic";
+1569       if RELIG16=3 then Y_RELTRAD3="Other";
+1570       if RELIG16=4 then Y_RELTRAD3="None";
+1571       if RELIG16>4 & RELIG16<11 then Y_RELTRAD3="Other";
+1572       if RELIG16=12 then Y_RELTRAD3="Other";
+1573
+1574       if Y_RELTRAD3="" & RELIG16=1 then Y_RELTRAD3="Mainline";
+1575       if Y_RELTRAD3="" & RELIG16=11 & DENOM16=70 then Y_RELTRAD3="Conservative";
+1576       if Y_RELTRAD3="" & RELIG16=11 & DENOM16=. then Y_RELTRAD3="Mainline";
+1577       if Y_RELTRAD3="" & RELIG16=13 then Y_RELTRAD3="Conservative";
+1578
+1579       if DENOM16=10 then Y_RELTRAD3="Conservative";
+1580       if DENOM16=11 then Y_RELTRAD3="Mainline";
+1581       if DENOM16=12 then Y_RELTRAD3="Conservative";
+1582       if DENOM16=13 then Y_RELTRAD3="Conservative";
+1583       if DENOM16=14 then Y_RELTRAD3="Conservative";
+1584       if DENOM16=15 then Y_RELTRAD3="Conservative";
+1585       if DENOM16=18 then Y_RELTRAD3="Conservative";
+1586       if DENOM16=20 then Y_RELTRAD3="Mainline";
+1587       if DENOM16=21 then Y_RELTRAD3="Mainline";
+1588       if DENOM16=23 & RACE^=2 then Y_RELTRAD3="Conservative";
+1589       if DENOM16=23 & RACE=2 then Y_RELTRAD3="Mainline";
+1590       if DENOM16=22 then Y_RELTRAD3="Mainline";
+1591       if DENOM16=28 then Y_RELTRAD3="Mainline";
+1592       if DENOM16=30 then Y_RELTRAD3="Mainline";
+1593       if DENOM16=31 then Y_RELTRAD3="Mainline";
+1594       if DENOM16=32 then Y_RELTRAD3="Conservative";
+1595       if DENOM16=33 then Y_RELTRAD3="Conservative";
+1596       if DENOM16=34 then Y_RELTRAD3="Conservative";
+1597       if DENOM16=35 then Y_RELTRAD3="Mainline";
+1598       if DENOM16=38 then Y_RELTRAD3="Mainline";
+1599       if DENOM16=40 then Y_RELTRAD3="Mainline";
+1600       if DENOM16=41 then Y_RELTRAD3="Mainline";
+1601       if DENOM16=42 then Y_RELTRAD3="Conservative";
+1602       if DENOM16=43 then Y_RELTRAD3="Mainline";
+1603       if DENOM16=48 then Y_RELTRAD3="Mainline";
+1604       if DENOM16=50 then Y_RELTRAD3="Mainline";
+1605       if DENOM16=60 then Y_RELTRAD3="Conservative";
+1606       if DENOM16=70 & RACE^=1 then Y_RELTRAD3="Conservative";
+1607       /*For DENOM16=70, we don't know attendance, so we can't say they
+1608       changed. Since "change" is our object of study,
+1609       we have to copy DENOM and say that they didn't change,
+1610       conservative strategy which is best so we don't inflate our results*/
+1611       if DENOM16=70 & DENOM=70 then Y_RELTRAD3=RELTRAD3;
+1612       if DENOM16=70 & DENOM=70 then Y_RELTRAD3=RELTRAD3;
+1613       if OTH16=99 then Y_RELTRAD3="Mainline";
+1614       if OTH16=19 then Y_RELTRAD3="Mainline";
+1615       if OTH16=25 then Y_RELTRAD3="Mainline";
+1616       if OTH16=40 then Y_RELTRAD3="Mainline";
+1617       if OTH16=44 then Y_RELTRAD3="Mainline";
+1618       if OTH16=46 then Y_RELTRAD3="Mainline";
+1619       if OTH16=49 then Y_RELTRAD3="Mainline";
+1620       if OTH16=48 then Y_RELTRAD3="Mainline";
+1621       if OTH16=50 then Y_RELTRAD3="Mainline";
+1622       if OTH16=54 then Y_RELTRAD3="Mainline";
+1623       if OTH16=89 then Y_RELTRAD3="Mainline";
+1624       if OTH16=1 then Y_RELTRAD3="Mainline";
+1625       if OTH16=105 then Y_RELTRAD3="Mainline";
+1626       if OTH16=8 then Y_RELTRAD3="Mainline";
+1627       if OTH16=70 then Y_RELTRAD3="Mainline";
+1628       if OTH16=71 then Y_RELTRAD3="Mainline";
+1629       if OTH16=73 then Y_RELTRAD3="Mainline";
+1630       if OTH16=72 then Y_RELTRAD3="Mainline";
+1631       if OTH16=148 then Y_RELTRAD3="Mainline";
+1632       if OTH16=23 then Y_RELTRAD3="Mainline";
+1633       if OTH16=119 then Y_RELTRAD3="Mainline";
+1634       if OTH16=81 then Y_RELTRAD3="Mainline";
+1635       if OTH16=96 then Y_RELTRAD3="Mainline";
+1636       if OTH16=10 then Y_RELTRAD3="Conservative";
+1637       if OTH16=111 then Y_RELTRAD3="Conservative";
+1638       if OTH16=107 then Y_RELTRAD3="Conservative";
+1639       if OTH16=138 then Y_RELTRAD3="Conservative";
+1640       if OTH16=12 then Y_RELTRAD3="Conservative";
+1641       if OTH16=109 then Y_RELTRAD3="Conservative";
+1642       if OTH16=20 then Y_RELTRAD3="Conservative";
+1643       if OTH16=22 then Y_RELTRAD3="Conservative";
+1644       if OTH16=132 then Y_RELTRAD3="Conservative";
+1645       if OTH16=110 then Y_RELTRAD3="Conservative";
+1646       if OTH16=122 then Y_RELTRAD3="Conservative";
+1647       if OTH16=102 then Y_RELTRAD3="Conservative";
+1648       if OTH16=135 then Y_RELTRAD3="Conservative";
+1649       if OTH16=108 then Y_RELTRAD3="Conservative";
+1650       if OTH16=29 then Y_RELTRAD3="Conservative";
+1651       if OTH16=9 then Y_RELTRAD3="Conservative";
+1652       if OTH16=125 then Y_RELTRAD3="Conservative";
+1653       if OTH16=28 then Y_RELTRAD3="Conservative";
+1654       if OTH16=31 then Y_RELTRAD3="Conservative";
+1655       if OTH16=32 then Y_RELTRAD3="Conservative";
+1656       if OTH16=26 then Y_RELTRAD3="Conservative";
+1657       if OTH16=101 then Y_RELTRAD3="Conservative";
+1658       if OTH16=36 then Y_RELTRAD3="Conservative";
+1659       if OTH16=35 then Y_RELTRAD3="Conservative";
+1660       if OTH16=34 then Y_RELTRAD3="Conservative";
+1661       if OTH16=127 then Y_RELTRAD3="Conservative";
+1662       if OTH16=121 then Y_RELTRAD3="Conservative";
+1663       if OTH16=5 then Y_RELTRAD3="Conservative";
+1664       if OTH16=116 then Y_RELTRAD3="Conservative";
+1665       if OTH16=39 then Y_RELTRAD3="Conservative";
+1666       if OTH16=41 then Y_RELTRAD3="Conservative";
+1667       if OTH16=42 then Y_RELTRAD3="Conservative";
+1668       if OTH16=43 then Y_RELTRAD3="Conservative";
+1669       if OTH16=2 then Y_RELTRAD3="Conservative";
+1670       if OTH16=91 then Y_RELTRAD3="Conservative";
+1671       if OTH16=45 then Y_RELTRAD3="Conservative";
+1672       if OTH16=47 then Y_RELTRAD3="Conservative";
+1673       if OTH16=112 then Y_RELTRAD3="Conservative";
+1674       if OTH16=120 then Y_RELTRAD3="Conservative";
+1675       if OTH16=139 then Y_RELTRAD3="Conservative";
+1676       if OTH16=124 then Y_RELTRAD3="Conservative";
+1677       if OTH16=51 then Y_RELTRAD3="Conservative";
+1678       if OTH16=53 then Y_RELTRAD3="Conservative";
+1679       if OTH16=13 then Y_RELTRAD3="Conservative";
+1680       if OTH16=16 then Y_RELTRAD3="Conservative";
+1681       if OTH16=52 then Y_RELTRAD3="Conservative";
+1682       if OTH16=100 then Y_RELTRAD3="Conservative";
+1683       if OTH16=90 then Y_RELTRAD3="Conservative";
+1684       if OTH16=18 then Y_RELTRAD3="Conservative";
+1685       if OTH16=55 then Y_RELTRAD3="Conservative";
+1686       if OTH16=24 then Y_RELTRAD3="Conservative";
+1687       if OTH16=3 then Y_RELTRAD3="Conservative";
+1688       if OTH16=134 then Y_RELTRAD3="Conservative";
+1689       if OTH16=146 then Y_RELTRAD3="Conservative";
+1690       if OTH16=129 then Y_RELTRAD3="Conservative";
+1691       if OTH16=131 then Y_RELTRAD3="Conservative";
+1692       if OTH16=63 then Y_RELTRAD3="Conservative";
+1693       if OTH16=115 then Y_RELTRAD3="Conservative";
+1694       if OTH16=117 then Y_RELTRAD3="Conservative";
+1695       if OTH16=92 then Y_RELTRAD3="Conservative";
+1696       if OTH16=65 then Y_RELTRAD3="Conservative";
+1697       if OTH16=6 then Y_RELTRAD3="Conservative";
+1698       if OTH16=27 then Y_RELTRAD3="Conservative";
+1699       if OTH16=97 then Y_RELTRAD3="Conservative";
+1700       if OTH16=68 then Y_RELTRAD3="Conservative";
+1701       if OTH16=66 then Y_RELTRAD3="Conservative";
+1702       if OTH16=67 then Y_RELTRAD3="Conservative";
+1703       if OTH16=69 then Y_RELTRAD3="Conservative";
+1704       if OTH16=140 then Y_RELTRAD3="Conservative";
+1705       if OTH16=57 then Y_RELTRAD3="Conservative";
+1706       if OTH16=133 then Y_RELTRAD3="Conservative";
+1707       if OTH16=76 then Y_RELTRAD3="Conservative";
+1708       if OTH16=77 then Y_RELTRAD3="Conservative";
+1709       if OTH16=94 then Y_RELTRAD3="Conservative";
+1710       if OTH16=106 then Y_RELTRAD3="Conservative";
+1711       if OTH16=118 then Y_RELTRAD3="Conservative";
+1712       if OTH16=83 then Y_RELTRAD3="Conservative";
+1713       if OTH16=84 then Y_RELTRAD3="Conservative";
+1714       if OTH16=30 then Y_RELTRAD3="Conservative";
+1715       if OTH16=33 then Y_RELTRAD3="Conservative";
+1716       if OTH16=145 then Y_RELTRAD3="Conservative";
+1717       if OTH16=114 then Y_RELTRAD3="Conservative";
+1718       if OTH16=58 then Y_RELTRAD3="Conservative";
+1719       if OTH16=62 then Y_RELTRAD3="Conservative";
+1720       if OTH16=59 then Y_RELTRAD3="Conservative";
+1721       if OTH16=60 then Y_RELTRAD3="Conservative";
+1722       if OTH16=61 then Y_RELTRAD3="Conservative";
+1723       if OTH16=64 then Y_RELTRAD3="Conservative";
+1724       if OTH16=130 then Y_RELTRAD3="Conservative";
+1725       if OTH16=113 then Y_RELTRAD3="Conservative";
+1726       if OTH16=29 then Y_RELTRAD3="Mainline";
+1727       if OTH16=17 then Y_RELTRAD3="Mainline";
+1728       if OTH16=75 then Y_RELTRAD3="Mainline";
+1729       if OTH16=136 then Y_RELTRAD3="Mainline";
+1730       if OTH16=141 then Y_RELTRAD3="Mainline";
+1731       if OTH16=74 then Y_RELTRAD3="Mainline";
+1732       if OTH16=11 then Y_RELTRAD3="Mainline";
+1733       if OTH16=80 then Y_RELTRAD3="Mainline";
+1734       if OTH16=82 then Y_RELTRAD3="Mainline";
+1735       if OTH16=95 then Y_RELTRAD3="Mainline";
+1736
+1737       /*looking at change now*/
+1738       if RELTRAD3 ^= Y_RELTRAD3 then RELTRAD3_changed=1;
+1739       if RELTRAD3 = Y_RELTRAD3 then RELTRAD3_changed=0;
+1740       if RELTRAD3="" then RELTRAD3_changed=.;
+1741       if Y_RELTRAD3="" then RELTRAD3_changed=.;
+1742
+1743       if Y_RELTRAD3="Catholic" & RELTRAD3^="Catholic" then leaver_cath=1;
+1744       												else leaver_cath=0;
+1745       							if Y_RELTRAD3="" 	then leaver_cath=.;
+1746       							if RELTRAD3="" 		then leaver_cath=.;
+1747       if Y_RELTRAD3^="Catholic" & RELTRAD3="Catholic" then joiner_cath=1;
+1748       												else joiner_cath=0;
+1749       							if Y_RELTRAD3="" 	then joiner_cath=.;
+1750       							if RELTRAD3="" 		then joiner_cath=.;
+1751       if Y_RELTRAD3="Catholic" & RELTRAD3="Catholic" 	then stayer_cath=1;
+1752       												else stayer_cath=0;
+1753       							if Y_RELTRAD3="" 	then stayer_cath=.;
+1754       							if RELTRAD3="" 		then stayer_cath=.;
+1755
+1756       if Y_RELTRAD3="Mainline" & RELTRAD3^="Mainline" then leaver_MP=1;
+1757       												else leaver_MP=0;
+1758       							if Y_RELTRAD3="" 	then leaver_MP=.;
+1759       							if RELTRAD3="" 		then leaver_MP=.;
+1760       if Y_RELTRAD3^="Mainline" & RELTRAD3="Mainline" then joiner_MP=1;
+1761       												else joiner_MP=0;
+1762       							if Y_RELTRAD3="" 	then joiner_MP=.;
+1763       							if RELTRAD3="" 		then joiner_MP=.;
+1764       if Y_RELTRAD3="Mainline" & RELTRAD3="Mainline" 	then stayer_MP=1;
+1765       												else stayer_MP=0;
+1766       							if Y_RELTRAD3="" 	then stayer_MP=.;
+1767       							if RELTRAD3="" 		then stayer_MP=.;
+1768
+1769       if Y_RELTRAD3="Conservative" & RELTRAD3^="Conservative" then leaver_CP=1;
+1770       														else leaver_CP=0;
+1771       							if Y_RELTRAD3="" 			then leaver_CP=.;
+1772       							if RELTRAD3="" 				then leaver_CP=.;
+1773       if Y_RELTRAD3^="Conservative" & RELTRAD3="Conservative" then joiner_CP=1;
+1774       														else joiner_CP=0;
+1775       							if Y_RELTRAD3="" 			then joiner_CP=.;
+1776       							if RELTRAD3="" 				then joiner_CP=.;
+1777       if Y_RELTRAD3="Conservative" & RELTRAD3="Conservative" 	then stayer_CP=1;
+1778       														else stayer_CP=0;
+1779       							if Y_RELTRAD3="" 			then stayer_CP=.;
+1780       							if RELTRAD3="" 				then stayer_CP=.;
+1781
+1782       if Y_RELTRAD3="None" & RELTRAD3^="None" 		then leaver_none=1;
+1783       												else leaver_none=0;
+1784       							if Y_RELTRAD3="" 	then leaver_none=.;
+1785       							if RELTRAD3="" 		then leaver_none=.;
+1786       if Y_RELTRAD3^="None" & RELTRAD3="None" 		then joiner_none=1;
+1787       												else joiner_none=0;
+1788       							if Y_RELTRAD3="" 	then joiner_none=.;
+1789       							if RELTRAD3="" 		then joiner_none=.;
+1790       if Y_RELTRAD3="None" & RELTRAD3="None" 			then stayer_none=1;
+1791       												else stayer_none=0;
+1792       							if Y_RELTRAD3="" 	then stayer_none=.;
+1793       							if RELTRAD3="" 		then stayer_none=.;
+1794
+1795       /*#######################################################################
+1796       RETROSPECTIVE FIGURE 5.2
+1797       #########################################################################
+1798       The problem with the original coding scheme was that
+1799       it didn't account for people who reported their religion
+1800       twice in the same decade: e.g., an R who was 20 in 1978
+1801       would have two observations in the 70's:
+1802       their adult religion in 1978 and their age16 religion
+1803       in 1974. The way to get around this is to NOT group
+1804       responses by decade.
+1805       This is a problem because my analyses asks:
+1806       How does a remembered religion in TIME(DECADE) TWO
+1807       correspond to the measured religion in TIME(DECADE) ONE?
+1808       Grouping by decade means that for many respondents,
+1809       TIME TWO and TIME ONE are the same (decade)
+1810       For now, I will resolve this by omitting same-decade observations
+1811       from my analysis - this means that early decade observations
+1812       will have older people and late decade observations will
+1813       have younger people.
+1814       (where A_decade_70=1 and Y_decade_70=1, etc.)
+1815
+1816       Omitting these observations will impact more recent decades because
+1817       they have fewer retrospective observations.
+1818       Omitting these young people may increase the difference between
+1819       retrospective and contemporary traditions because young people:
+1820
+1821       1) have had literal less time/opportunity to change traditions
+1822       	(and so would report the same RELIG16 and RELIG)
+1823       2) may more accurately recall their age16 tradition because it was more recent
+1824       	(and so would report the same RELIG16 and RELIG)
+1825
+1826       On the other hand, omitting these young people may decrease the difference
+1827       between retrospective and contemporary traditions because young pepole:
+1828
+1829       1) may be more inclined to have a different current tradition than their
+1830       parents brought them up in.
+1831       	(and so would report different RELIG16 and RELIG)
+1832       2) have a more flexible notion of religion, given the observed decline
+1833       in denominational affiliation.
+1834       	(and so would report different RELIG16 and RELIG)
+1835
+1836       For these reasons, a test of these data over 2-year increments (which would
+1837       enable all respondents to have a TIME ONE and TIME TWO observation) would be
+1838       more appropriate. However, it would make a very dense visualization.
+1839
+1840
+1841       To recreate the overall original analysis, I need a population of
+1842       "retrospective religion" responses and a population of
+1843       "contemporaneous religion" responses.
+1844
+1845       Then, to see if the distributions are different, by religion, I need to
+1846       create A/B binary distributions of "other vs X_religon" for each religion.
+1847       */
+1848
+1849       /*Take 1970 for example:
+1850       This makes a population of all the 1970's religions, excluding same-decade observations,
+1851       mentioned above, and adds a dummy for retrospective (orig70=0) and contemporary (orig70=1)
+1852       observations.
+1853       So, the analysis would be: trad70 * orig70. (Each tradition * original or not)
+1854       Then, cath70 * orig70. (Catholics * original or not, the null expectation
+1855       being that they are equal)
+1856       */
+1857       if year^=. then do
+1858       temp_year= year - age_recode + 16;
+1859       end;
+1860       else temp_year=.;
+1861       /*this is the survey year (YEAR) that they would be in as 16 year-olds*/
+1862       /*1974 to 2019*/
+1863       if temp_year=1972 then year_16=1972;
+1864       if temp_year=1973 then year_16=1972;
+1865       if temp_year=1974 then year_16=1974;
+1866       if temp_year=1975 then year_16=1975;
+1867       if temp_year=1976 then year_16=1976;
+1868       if temp_year=1977 then year_16=1977;
+1869       if temp_year=1978 then year_16=1978;
+1870       if temp_year=1979 then year_16=1978;
+1871       if temp_year=1980 then year_16=1980;
+1872       if temp_year=1981 then year_16=1980;
+1873       if temp_year=1982 then year_16=1982;
+1874       if temp_year=1983 then year_16=1983;
+1875       if temp_year=1984 then year_16=1984;
+1876       if temp_year=1985 then year_16=1985;
+1877       if temp_year=1986 then year_16=1986;
+1878       if temp_year=1987 then year_16=1987;
+1879       if temp_year=1988 then year_16=1988;
+1880       if temp_year=1989 then year_16=1989;
+1881       if temp_year=1990 then year_16=1990;
+1882       if temp_year=1991 then year_16=1991;
+1883       if temp_year=1992 then year_16=1991;
+1884       if temp_year=1993 then year_16=1993;
+1885       if temp_year=1994 then year_16=1994;
+1886       if temp_year=1995 then year_16=1995;
+1887       if temp_year=1996 then year_16=1996;
+1888       if temp_year=1997 then year_16=1996;
+1889       if temp_year=1998 then year_16=1998;
+1890       if temp_year=1999 then year_16=1998;
+1891       if temp_year=2000 then year_16=2000;
+1892       if temp_year=2001 then year_16=2000;
+1893       if temp_year=2002 then year_16=2002;
+1894       if temp_year=2003 then year_16=2002;
+1895       if temp_year=2004 then year_16=2004;
+1896       if temp_year=2005 then year_16=2004;
+1897       if temp_year=2006 then year_16=2006;
+1898       if temp_year=2007 then year_16=2006;
+1899       if temp_year=2008 then year_16=2008;
+1900       if temp_year=2009 then year_16=2008;
+1901       if temp_year=2010 then year_16=2010;
+1902       if temp_year=2011 then year_16=2010;
+1903       if temp_year=2012 then year_16=2012;
+1904       if temp_year=2013 then year_16=2012;
+1905       if temp_year=2014 then year_16=2014;
+1906       if temp_year=2015 then year_16=2014;
+1907       if temp_year=2016 then year_16=2016;
+1908       if temp_year=2017 then year_16=2016;
+1909       if temp_year=2018 then year_16=2018;
+1910       if temp_year=2019 then year_16=2018;
+1911
+1912       if year>1971 & year<1979 then A_decade_70=1;
+1913       if year>1979 & year<1990 then A_decade_80=1;
+1914       if year>1989 & year<1999 then A_decade_90=1;
+1915       if year>1999 & year<2009 then A_decade_00=1;
+1916       if year>2009 & year<2019 then A_decade_10=1;
+1917
+1918       if year_16>1971 & year_16<1979 then Y_decade_70=1;
+1919       if year_16>1979 & year_16<1990 then Y_decade_80=1;
+1920       if year_16>1989 & year_16<1999 then Y_decade_90=1;
+1921       if year_16>1999 & year_16<2009 then Y_decade_00=1;
+1922       if year_16>2009 & year_16<2019 then Y_decade_10=1;
+1923
+1924       trad70="placeholder for formatting";
+1925       if A_decade_70=1 then trad70=RELTRAD3;
+1926       if Y_decade_70=1 then trad70=Y_RELTRAD3;
+1927       if A_decade_70=1 & Y_decade_70=1 then trad70="";
+1928       if A_decade_70=1 then orig70=1;
+1929       if Y_decade_70=1 then orig70=0;
+1930       if trad70="placeholder for formatting" then trad70="";
+1931
+1932       trad80="placeholder for formatting";
+1933       if A_decade_80=1 then trad80=RELTRAD3;
+1934       if Y_decade_80=1 then trad80=Y_RELTRAD3;
+1935       if A_decade_80=1 & Y_decade_80=1 then trad80="";
+1936       if A_decade_80=1 then orig80=1;
+1937       if Y_decade_80=1 then orig80=0;
+1938       if trad80="placeholder for formatting" then trad80="";
+1939
+1940       trad90="placeholder for formatting";
+1941       if A_decade_90=1 then trad90=RELTRAD3;
+1942       if Y_decade_90=1 then trad90=Y_RELTRAD3;
+1943       if A_decade_90=1 & Y_decade_90=1 then trad90="";
+1944       if A_decade_90=1 then orig90=1;
+1945       if Y_decade_90=1 then orig90=0;
+1946       if trad90="placeholder for formatting" then trad90="";
+1947
+1948       trad00="placeholder for formatting";
+1949       if A_decade_00=1 then trad00=RELTRAD3;
+1950       if Y_decade_00=1 then trad00=Y_RELTRAD3;
+1951       if A_decade_00=1 & Y_decade_00=1 then trad00="";
+1952       if A_decade_00=1 then orig00=1;
+1953       if Y_decade_00=1 then orig00=0;
+1954       if trad00="placeholder for formatting" then trad00="";
+1955
+1956       trad10="placeholder for formatting";
+1957       if A_decade_10=1 then trad10=RELTRAD3;
+1958       if Y_decade_10=1 then trad10=Y_RELTRAD3;
+1959       if A_decade_10=1 & Y_decade_10=1 then trad10="";
+1960       if A_decade_10=1 then orig10=1;
+1961       if Y_decade_10=1 then orig10=0;
+1962       if trad10="placeholder for formatting" then trad10="";
+1963
+1964       if trad70="Catholic" then 		cath70=1;
+1965       if trad70^="Catholic" then 		cath70=0;
+1966       if trad70="" then 				cath70=.;
+1967       if trad70="Conservative" then 	con70=1;
+1968       if trad70^="Conservative" then 	con70=0;
+1969       if trad70="" then 				con70=.;
+1970       if trad70="Mainline" then 		main70=1;
+1971       if trad70^="Mainline" then 		main70=0;
+1972       if trad70="" then 				main70=.;
+1973       if trad70="None" then 			none70=1;
+1974       if trad70^="None" then 			none70=0;
+1975       if trad70="" then 				none70=.;
+1976       if trad70="Other" then 			oth70=1;
+1977       if trad70^="Other" then 		oth70=0;
+1978       if trad70="" then 				oth70=.;
+1979
+1980       if trad80="Catholic" then 		cath80=1;
+1981       if trad80^="Catholic" then 		cath80=0;
+1982       if trad80="" then 				cath80=.;
+1983       if trad80="Conservative" then 	con80=1;
+1984       if trad80^="Conservative" then 	con80=0;
+1985       if trad80="" then 				con80=.;
+1986       if trad80="Mainline" then 		main80=1;
+1987       if trad80^="Mainline" then 		main80=0;
+1988       if trad80="" then 				main80=.;
+1989       if trad80="None" then 			none80=1;
+1990       if trad80^="None" then 			none80=0;
+1991       if trad80="" then 				none80=.;
+1992       if trad80="Other" then 			oth80=1;
+1993       if trad80^="Other" then 		oth80=0;
+1994       if trad80="" then 				oth80=.;
+1995
+1996       if trad90="Catholic" then 		cath90=1;
+1997       if trad90^="Catholic" then 		cath90=0;
+1998       if trad90="" then 				cath90=.;
+1999       if trad90="Conservative" then 	con90=1;
+2000       if trad90^="Conservative" then 	con90=0;
+2001       if trad90="" then 				con90=.;
+2002       if trad90="Mainline" then 		main90=1;
+2003       if trad90^="Mainline" then 		main90=0;
+2004       if trad90="" then 				main90=.;
+2005       if trad90="None" then 			none90=1;
+2006       if trad90^="None" then 			none90=0;
+2007       if trad90="" then 				none90=.;
+2008       if trad90="Other" then 			oth90=1;
+2009       if trad90^="Other" then 		oth90=0;
+2010       if trad90="" then 				oth90=.;
+2011
+2012       if trad00="Catholic" then 		cath00=1;
+2013       if trad00^="Catholic" then 		cath00=0;
+2014       if trad00="" then 				cath00=.;
+2015       if trad00="Conservative" then 	con00=1;
+2016       if trad00^="Conservative" then 	con00=0;
+2017       if trad00="" then 				con00=.;
+2018       if trad00="Mainline" then 		main00=1;
+2019       if trad00^="Mainline" then 		main00=0;
+2020       if trad00="" then 				main00=.;
+2021       if trad00="None" then 			none00=1;
+2022       if trad00^="None" then 			none00=0;
+2023       if trad00="" then 				none00=.;
+2024       if trad00="Other" then 			oth00=1;
+2025       if trad00^="Other" then 		oth00=0;
+2026       if trad00="" then 				oth00=.;
+2027
+2028       if trad10="Catholic" then 		cath10=1;
+2029       if trad10^="Catholic" then 		cath10=0;
+2030       if trad10="" then 				cath10=.;
+2031       if trad10="Conservative" then 	con10=1;
+2032       if trad10^="Conservative" then 	con10=0;
+2033       if trad10="" then 				con10=.;
+2034       if trad10="Mainline" then 		main10=1;
+2035       if trad10^="Mainline" then 		main10=0;
+2036       if trad10="" then 				main10=.;
+2037       if trad10="None" then 			none10=1;
+2038       if trad10^="None" then 			none10=0;
+2039       if trad10="" then 				none10=.;
+2040       if trad10="Other" then 			oth10=1;
+2041       if trad10^="Other" then 		oth10=0;
+2042       if trad10="" then 				oth10=.;
+2043
+2044       /*CHAPTER 6*/
+2045       * FIGURE 6.1: STRENGTH OF BELIEF;
+2046       						RELITENV_="123456789012345678901234567890";
+2047       	if RELITENV=1 then 	RELITENV_="1 R is strong X relig pers";
+2048       	if RELITENV=2 then 	RELITENV_="2 R is nv strong X relig pers";
+2049       	if RELITENV=3 then 	RELITENV_="3 R is sw strong X relig pers";
+2050       	if RELITENV=4 then 	RELITENV_="4 R is no religion";
+2051       					if 	RELITENV_="123456789012345678901234567890" then
+2052       						RELITENV_="";
+2053       if RELITENV_="" & RELITENNV=1 then RELITENV_="1 R is strong X relig pers";
+2054       if RELITENV_="" & RELITENNV=2 then RELITENV_="2 R is nv strong X relig pers";
+2055       if RELITENV_="" & RELITENNV=3 then RELITENV_="3 R is sw strong X relig pers";
+2056       if RELITENV_="" & RELITENNV=4 then RELITENV_="4 R is no religion";
+2057       *##;
+2058       RELITENV_strong="123456789012345678901234567890";
+2059       	if RELITENV=1 then RELITENV_strong="1 Strong";
+2060       	if RELITENV=2 then RELITENV_strong="0 Not strong";
+2061       	if RELITENV=3 then RELITENV_strong="0 Not strong";
+2062       	if RELITENV=4 then RELITENV_strong="0 Not strong";
+2063       	if RELITENV_strong="123456789012345678901234567890" then RELITENV_strong="";
+2064       *######################################################################;
+2065       						RELPERSN_="123456789012345678901234567890";
+2066       	if RELPERSN=1 then 	RELPERSN_="1 very religious person";
+2067       	if RELPERSN=2 then 	RELPERSN_="2 moderately rel person";
+2068       	if RELPERSN=3 then 	RELPERSN_="3 slightly rel person";
+2069       	if RELPERSN=4 then 	RELPERSN_="4 not at all rel person";
+2070       					if 	RELPERSN_="123456789012345678901234567890" then
+2071       						RELPERSN_="";
+2072       *##;
+2073       						RELPERSN_MorV="123456789012345678901234567890";
+2074       	if RELPERSN=1 then 	RELPERSN_MorV="1 Mod or very religious";
+2075       	if RELPERSN=2 then 	RELPERSN_MorV="1 Mod or very religious";
+2076       	if RELPERSN=3 then 	RELPERSN_MorV="0 Not mod or very religious";
+2077       	if RELPERSN=4 then 	RELPERSN_MorV="0 Not mod or very religious";
+2078       	if 					RELPERSN_MorV="123456789012345678901234567890" then
+2079       						RELPERSN_MorV="";
+2080       *######################################################################;
+2081       						SPRTPRSN_="123456789012345678901234567890";
+2082       	if SPRTPRSN=1 then 	SPRTPRSN_="1 very spiritual person";
+2083       	if SPRTPRSN=2 then 	SPRTPRSN_="2 moderately spiritual person";
+2084       	if SPRTPRSN=3 then 	SPRTPRSN_="3 slightly spiritual person";
+2085       	if SPRTPRSN=4 then 	SPRTPRSN_="4 not at all spiritual person";
+2086       	if 					SPRTPRSN_="123456789012345678901234567890" then
+2087       						SPRTPRSN_="";
+2088       *##;
+2089       						SPRTPRSN_MorV="123456789012345678901234567890";
+2090       	if SPRTPRSN=1 then 	SPRTPRSN_MorV="1 Mod or very spiritual";
+2091       	if SPRTPRSN=2 then 	SPRTPRSN_MorV="1 Mod or very spiritual";
+2092       	if SPRTPRSN=3 then 	SPRTPRSN_MorV="0 Not mod or very spiritual";
+2093       	if SPRTPRSN=4 then 	SPRTPRSN_MorV="0 Not mod or very spiritual";
+2094       	if 					SPRTPRSN_MorV="123456789012345678901234567890" then
+2095       						SPRTPRSN_MorV="";
+2096       *######################################################################;
+2097       						RELIGIMP_="123456789012345678901234567890";
+2098       	if RELIGIMP=1 then 	RELIGIMP_="1 REL is V imp in my life";
+2099       	if RELIGIMP=2 then 	RELIGIMP_="2 REL is SW imp in my life";
+2100       	if RELIGIMP=3 then 	RELIGIMP_="3 REL is NT imp in my life";
+2101       	if RELIGIMP=4 then 	RELIGIMP_="4 REL is NAA imp in my life";
+2102       	if 					RELIGIMP_="123456789012345678901234567890" then
+2103       						RELIGIMP_="";
+2104       *##;
+2105       						RELIGIMP_very="123456789012345678901234567890";
+2106       	if RELIGIMP=1 then 	RELIGIMP_very="1 REL is very imp";
+2107       	if RELIGIMP=2 then 	RELIGIMP_very="0 REL is not very imp";
+2108       	if RELIGIMP=3 then 	RELIGIMP_very="0 REL is not very imp";
+2109       	if RELIGIMP=4 then 	RELIGIMP_very="0 REL is not very imp";
+2110       	if 					RELIGIMP_very="123456789012345678901234567890" then
+2111       						RELIGIMP_very="";
+2112       *######################################################################;
+2113       *						RELIDIMP_="123456789012345678901234567890";
+2114       *	if RELIDIMP=1 then 	RELIDIMP_="1 being REL is E important";
+2115       *	if RELIDIMP=2 then 	RELIDIMP_="2 being REL is V important";
+2116       *	if RELIDIMP=3 then 	RELIDIMP_="3 being REL is SW important";
+2117       *	if RELIDIMP=4 then 	RELIDIMP_="4 being REL is NV important";
+2118       *	if RELIDIMP=5 then 	RELIDIMP_="5 being REL is N important";
+2119       *	if 					RELIDIMP_="123456789012345678901234567890" then
+2120       *						RELIDIMP_="";
+2121       *######################################################################;
+2122       						RELIDESC_="123456789012345678901234567890";
+2123       	if RELIDESC=1 then 	RELIDESC_="1 REL E describes me";
+2124       	if RELIDESC=2 then 	RELIDESC_="2 REL V describes me";
+2125       	if RELIDESC=3 then 	RELIDESC_="3 REL SW describes me";
+2126       	if RELIDESC=4 then 	RELIDESC_="4 REL NV describes me";
+2127       	if RELIDESC=5 then 	RELIDESC_="5 REL NAA describes me";
+2128       	if 					RELIDESC_="123456789012345678901234567890" then
+2129       						RELIDESC_="";
+2130       *##;
+2131       						RELIDESC_EXorVERY="123456789012345678901234567890";
+2132       	if RELIDESC=1 then 	RELIDESC_EXorVERY="1 REL Ex or Very me";
+2133       	if RELIDESC=2 then 	RELIDESC_EXorVERY="1 REL Ex or Very me";
+2134       	if RELIDESC=3 then 	RELIDESC_EXorVERY="0 REL not Ex or Very me";
+2135       	if RELIDESC=4 then 	RELIDESC_EXorVERY="0 REL not Ex or Very me";
+2136       	if 					RELIDESC_EXorVERY="123456789012345678901234567890" then
+2137       						RELIDESC_EXorVERY="";
+2138       *######################################################################;
+2139       						RELIDWE_="123456789012345678901234567890";
+2140       	if RELIDWE=1 then 	RELIDWE_="1 REL N say WE";
+2141       	if RELIDWE=2 then 	RELIDWE_="2 REL R say WE";
+2142       	if RELIDWE=3 then 	RELIDWE_="3 REL ST say WE";
+2143       	if RELIDWE=4 then 	RELIDWE_="4 REL MoT say WE";
+2144       	if RELIDWE=5 then 	RELIDWE_="5 REL AtT say WE";
+2145       	if 					RELIDWE_="123456789012345678901234567890" then
+2146       						RELIDWE_="";
+2147       *##;
+2148       						RELIDWE_MorA="123456789012345678901234567890";
+2149       	if RELIDWE=1 then 	RELIDWE_MorA="1 most or always WE";
+2150       	if RELIDWE=2 then 	RELIDWE_MorA="1 most or always WE";
+2151       	if RELIDWE=3 then 	RELIDWE_MorA="0 not most or always WE";
+2152       	if RELIDWE=4 then 	RELIDWE_MorA="0 not most or always WE";
+2153       	if 					RELIDWE_MorA="123456789012345678901234567890" then
+2154       						RELIDWE_MorA="";
+2155       *######################################################################;
+2156       						RELIDINS_="123456789012345678901234567890";
+2157       	if RELIDINS=1 then 	RELIDINS_="1 insulted aGD";
+2158       	if RELIDINS=2 then 	RELIDINS_="2 insulted SW";
+2159       	if RELIDINS=3 then 	RELIDINS_="3 insulted VL";
+2160       	if RELIDINS=4 then 	RELIDINS_="4 insulted NAA";
+2161       	if 					RELIDINS_="123456789012345678901234567890" then
+2162       						RELIDINS_="";
+2163       *##;
+2164       						RELIDINS_GDorSW="123456789012345678901234567890";
+2165       	if RELIDINS=1 then 	RELIDINS_GDorSW="1 GD or SW insulting";
+2166       	if RELIDINS=2 then 	RELIDINS_GDorSW="1 GD or SW insulting";
+2167       	if RELIDINS=3 then 	RELIDINS_GDorSW="0 not GD or SW insulting";
+2168       	if RELIDINS=4 then 	RELIDINS_GDorSW="0 not GD or SW insulting";
+2169       	if 					RELIDINS_GDorSW="123456789012345678901234567890" then
+2170       						RELIDINS_GDorSW="";
+2171       *######################################################################;
+2172       						*FIGURE 6.2: RELIGIOUS SERVICE ATTENDANCE, PRAYER, MEDITATION;
+2173       *######################################################################;
+2174       						ATTEND_="123456789012345678901234567890";
+2175       	if ATTEND=0 then 	ATTEND_="0 attend N";
+2176       	if ATTEND=1 then 	ATTEND_="1 attend <1x year";
+2177       	if ATTEND=2 then 	ATTEND_="2 attend 1|2x year";
+2178       	if ATTEND=3 then 	ATTEND_="3 attend severalx year";
+2179       	if ATTEND=4 then 	ATTEND_="4 attend 1x month";
+2180       	if ATTEND=5 then 	ATTEND_="5 2-3x month";
+2181       	if ATTEND=6 then 	ATTEND_="6 nearly every week";
+2182       	if ATTEND=7 then 	ATTEND_="7 every week";
+2183       	if ATTEND=8 then 	ATTEND_="8 severalx week";
+2184       	if 					ATTEND_="123456789012345678901234567890" then
+2185       						ATTEND_="";
+2186       *##;
+2187       						ATTEND_alot="123456789012345678901234567890";
+2188       	if ATTEND=0 then 	ATTEND_alot="0 attend < every week";
+2189       	if ATTEND=1 then 	ATTEND_alot="0 attend < every week";
+2190       	if ATTEND=2 then 	ATTEND_alot="0 attend < every week";
+2191       	if ATTEND=3 then 	ATTEND_alot="0 attend < every week";
+2192       	if ATTEND=4 then 	ATTEND_alot="0 attend < every week";
+2193       	if ATTEND=5 then 	ATTEND_alot="0 attend < every week";
+2194       	if ATTEND=6 then 	ATTEND_alot="1 attend nearly wk+";
+2195       	if ATTEND=7 then 	ATTEND_alot="1 attend nearly wk+";
+2196       	if ATTEND=8 then 	ATTEND_alot="1 attend nearly wk+";
+2197       	if 					ATTEND_alot="123456789012345678901234567890" then
+2198       						ATTEND_alot="";
+2199       *######################################################################;
+2200       						PRAY_="123456789012345678901234567890";
+2201       	if PRAY=1 then 		PRAY_="1 pray sevx day";
+2202       	if PRAY=2 then 		PRAY_="2 pray 1x day";
+2203       	if PRAY=3 then 		PRAY_="3 pray sevx week";
+2204       	if PRAY=4 then 		PRAY_="4 pray 1x week";
+2205       	if PRAY=5 then 		PRAY_="5 pray <1x week";
+2206       	if PRAY=6 then 		PRAY_="6 pray never";
+2207       	if 					PRAY_="123456789012345678901234567890" then
+2208       						PRAY_="";
+2209       *##;
+2210       						PRAY_alot="123456789012345678901234567890";
+2211       	if PRAY=1 then 		PRAY_alot="1 pray daily +";
+2212       	if PRAY=2 then 		PRAY_alot="1 pray daily +";
+2213       	if PRAY=3 then 		PRAY_alot="0 pray <daily";
+2214       	if PRAY=4 then 		PRAY_alot="0 pray <daily";
+2215       	if PRAY=5 then 		PRAY_alot="0 pray <daily";
+2216       	if PRAY=6 then 		PRAY_alot="0 pray <daily";
+2217       	if 					PRAY_alot="123456789012345678901234567890" then
+2218       						PRAY_alot="";
+2219       *##;
+2220       						PRAY_never="123456789012345678901234567890";
+2221       	if PRAY=1 then 		PRAY_never="0 prays";
+2222       	if PRAY=2 then 		PRAY_never="0 prays";
+2223       	if PRAY=3 then 		PRAY_never="0 prays";
+2224       	if PRAY=4 then 		PRAY_never="0 prays";
+2225       	if PRAY=5 then 		PRAY_never="0 prays";
+2226       	if PRAY=6 then 		PRAY_never="1 never prays";
+2227       	if 					PRAY_never="123456789012345678901234567890" then
+2228       						PRAY_never="";
+2229       *######################################################################;
+2230       						MDITATE1_="123456789012345678901234567890";
+2231       	if MDITATE1=1 then 	MDITATE1_="1 meditate >1x day";
+2232       	if MDITATE1=2 then 	MDITATE1_="2 meditate 1x day";
+2233       	if MDITATE1=3 then 	MDITATE1_="3 meditate 1|2x week";
+2234       	if MDITATE1=4 then 	MDITATE1_="4 meditate 1|2x month";
+2235       	if MDITATE1=5 then 	MDITATE1_="5 meditate fewx year";
+2236       	if MDITATE1=6 then 	MDITATE1_="6 meditate1x|<1x year";
+2237       	if MDITATE1=7 then 	MDITATE1_="7 never meditates";
+2238       	if 					MDITATE1_="123456789012345678901234567890" then
+2239       						MDITATE1_="";
+2240       *##;
+2241       						MDITATE1_EDorONE="123456789012345678901234567890";
+2242       	if MDITATE1=1 then 	MDITATE1_EDorONE="1 meditate >1x or 1x day";
+2243       	if MDITATE1=2 then 	MDITATE1_EDorONE="1 meditate >1x or 1x day";
+2244       	if MDITATE1=3 then 	MDITATE1_EDorONE="0 meditate <1x day";
+2245       	if MDITATE1=4 then 	MDITATE1_EDorONE="0 meditate <1x day";
+2246       	if MDITATE1=5 then 	MDITATE1_EDorONE="0 meditate <1x day";
+2247       	if MDITATE1=6 then 	MDITATE1_EDorONE="0 meditate <1x day";
+2248       	if MDITATE1=7 then 	MDITATE1_EDorONE="0 meditate <1x day";
+2249       	if 					MDITATE1_EDorONE="123456789012345678901234567890" then
+2250       						MDITATE1_EDorONE="";
+2251       *##;
+2252       						MDITATE1_never="123456789012345678901234567890";
+2253       	if MDITATE1=1 then 	MDITATE1_never="0 meditates";
+2254       	if MDITATE1=2 then 	MDITATE1_never="0 meditates";
+2255       	if MDITATE1=3 then 	MDITATE1_never="0 meditates";
+2256       	if MDITATE1=4 then 	MDITATE1_never="0 meditates";
+2257       	if MDITATE1=5 then 	MDITATE1_never="0 meditates";
+2258       	if MDITATE1=6 then 	MDITATE1_never="0 meditates";
+2259       	if MDITATE1=7 then 	MDITATE1_never="1 never meditates";
+2260       	if 					MDITATE1_never="123456789012345678901234567890" then
+2261       						MDITATE1_never="";
+2262       *######################################################################;
+2263       *FIGURE 6.3 RELIGIOUS EXPERIENCE AND EVANGELIZATION;
+2264       *######################################################################;
+2265       						REBORN_="123456789012345678901234567890";
+2266       	if REBORN=1 then 	REBORN_="1 been born again";
+2267       	if REBORN=2 then 	REBORN_="0 not been born again";
+2268       	if 					REBORN_="123456789012345678901234567890" then
+2269       						REBORN_="";
+2270       *######################################################################;
+2271       						RELEXP_="123456789012345678901234567890";
+2272       	if RELEXP=1 then 	RELEXP_="1 Y, had a rel experience";
+2273       	if RELEXP=2 then 	RELEXP_="0 N, had a rel experience";
+2274       	if 					RELEXP_="123456789012345678901234567890" then
+2275       						RELEXP_="";
+2276       *######################################################################;
+2277       						SAVESOUL_="123456789012345678901234567890";
+2278       	if SAVESOUL=1 then 	SAVESOUL_="1 Y, encouraged oth to JC";
+2279       	if SAVESOUL=2 then 	SAVESOUL_="0 N, encouraged oth to JC";
+2280       	if 					SAVESOUL_="123456789012345678901234567890" then
+2281       						SAVESOUL_="";
+2282       *######################################################################;
+2283
+2284
+2285       *						EVNGELZE_="123456789012345678901234567890";
+2286       *	if EVNGELZE=1 then 	EVNGELZE_="1 SA: imp to evangel-JC";
+2287       *	if EVNGELZE=2 then 	EVNGELZE_="2 Ag imp to evangel-JC";
+2288       *	if EVNGELZE=3 then 	EVNGELZE_="3 nAnD: imp to evangel-JC";
+2289       *	if EVNGELZE=4 then 	EVNGELZE_="4 Dg imp to evangel-JC";
+2290       *	if EVNGELZE=5 then 	EVNGELZE_="5 SD: imp to evangel-JC";
+2291       *	if 					EVNGELZE_="123456789012345678901234567890" then
+2292       *						EVNGELZE_="";
+2293       *######################################################################;
+2294       *						SINSACRI_="123456789012345678901234567890";
+2295       *	if SINSACRI=1 then 	SINSACRI_="1 SA: JC pay sin";
+2296       *	if SINSACRI=2 then 	SINSACRI_="2 Ag JC pay sin";
+2297       *	if SINSACRI=3 then 	SINSACRI_="3 nAnD: JC pay sin";
+2298       *	if SINSACRI=4 then 	SINSACRI_="4 Dg JC pay sin";
+2299       *	if SINSACRI=5 then 	SINSACRI_="5 SD: JC pay sin";
+2300       *	if 					SINSACRI_="123456789012345678901234567890" then
+2301       *						SINSACRI_="";
+2302       *######################################################################;
+2303       *						CHRSTSAV_="123456789012345678901234567890";
+2304       *	if CHRSTSAV=1 then 	CHRSTSAV_="1 SA: only JC to heaven";
+2305       *	if CHRSTSAV=2 then 	CHRSTSAV_="2 Ag only JC to heaven";
+2306       *	if CHRSTSAV=3 then 	CHRSTSAV_="3 nAnD: only JC to heaven";
+2307       *	if CHRSTSAV=4 then 	CHRSTSAV_="4 Dg only JC to heaven";
+2308       *	if CHRSTSAV=5 then 	CHRSTSAV_="5 SD: only JC to heaven";
+2309       *	if 					CHRSTSAV_="123456789012345678901234567890" then
+2310       *						CHRSTSAV_="";
+2311       *######################################################################;
+2312       							SPRTCONNCT_="123456789012345678901234567890";
+2313       	if SPRTCONNCT=1 then 	SPRTCONNCT_="1 at least 1x day";
+2314       	if SPRTCONNCT=2 then 	SPRTCONNCT_="2 almost every day";
+2315       	if SPRTCONNCT=3 then 	SPRTCONNCT_="3 1-2x week";
+2316       	if SPRTCONNCT=4 then 	SPRTCONNCT_="4 1-2x month";
+2317       	if SPRTCONNCT=5 then 	SPRTCONNCT_="5 fewx year";
+2318       	if SPRTCONNCT=6 then 	SPRTCONNCT_="6 1x |<x year";
+2319       	if SPRTCONNCT=7 then 	SPRTCONNCT_="7 never";
+2320       	if 						SPRTCONNCT_="123456789012345678901234567890" then
+2321       							SPRTCONNCT_="";
+2322       *##;
+2323       							SPRTCONNCT_1DorED="1234567890123456789012345678901234567890";
+2324       	if SPRTCONNCT=1 then 	SPRTCONNCT_1DorED="1 connect >1x day or every day";
+2325       	if SPRTCONNCT=2 then 	SPRTCONNCT_1DorED="1 connect >1x day or every day";
+2326       	if SPRTCONNCT=3 then 	SPRTCONNCT_1DorED="0 connect <1x day";
+2327       	if SPRTCONNCT=4 then 	SPRTCONNCT_1DorED="0 connect <1x day";
+2328       	if SPRTCONNCT=5 then 	SPRTCONNCT_1DorED="0 connect <1x day";
+2329       	if SPRTCONNCT=6 then 	SPRTCONNCT_1DorED="0 connect <1x day";
+2330       	if SPRTCONNCT=7 then 	SPRTCONNCT_1DorED="0 connect <1x day";
+2331       	if 						SPRTCONNCT_1DorED="1234567890123456789012345678901234567890" then
+2332       							SPRTCONNCT_1DorED="";
+2333       *######################################################################;
+2334       						SPRTLRGR_="123456789012345678901234567890";
+2335       	if SPRTLRGR=1 then 	SPRTLRGR_="1 at least 1x day";
+2336       	if SPRTLRGR=2 then 	SPRTLRGR_="2 almost every day";
+2337       	if SPRTLRGR=3 then 	SPRTLRGR_="3 1-2x week";
+2338       	if SPRTLRGR=4 then 	SPRTLRGR_="4 1-2x month";
+2339       	if SPRTLRGR=5 then 	SPRTLRGR_="5 fewx year";
+2340       	if SPRTLRGR=6 then 	SPRTLRGR_="6 1x |<x year";
+2341       	if SPRTLRGR=7 then 	SPRTLRGR_="7 never";
+2342       	if 					SPRTLRGR_="123456789012345678901234567890" then
+2343       						SPRTLRGR_="";
+2344       *##;
+2345       						SPRTLRGR_1DorED="123456789012345678901234567890";
+2346       	if SPRTLRGR=1 then 	SPRTLRGR_1DorED="1 larger >1x day or every day";
+2347       	if SPRTLRGR=2 then 	SPRTLRGR_1DorED="1 larger >1x day or every day";
+2348       	if SPRTLRGR=3 then 	SPRTLRGR_1DorED="0 larger <1x day";
+2349       	if SPRTLRGR=4 then 	SPRTLRGR_1DorED="0 larger <1x day";
+2350       	if SPRTLRGR=5 then 	SPRTLRGR_1DorED="0 larger <1x day";
+2351       	if SPRTLRGR=6 then 	SPRTLRGR_1DorED="0 larger <1x day";
+2352       	if SPRTLRGR=7 then 	SPRTLRGR_1DorED="0 larger <1x day";
+2353       	if 					SPRTLRGR_1DorED="123456789012345678901234567890" then
+2354       						SPRTLRGR_1DorED="";
+2355       *######################################################################;
+2356       						SPRTPURP_="123456789012345678901234567890";
+2357       	if SPRTPURP=1 then 	SPRTPURP_="1 at least 1x day";
+2358       	if SPRTPURP=2 then 	SPRTPURP_="2 almost every day";
+2359       	if SPRTPURP=3 then 	SPRTPURP_="3 1-2x week";
+2360       	if SPRTPURP=4 then 	SPRTPURP_="4 1-2x month";
+2361       	if SPRTPURP=5 then 	SPRTPURP_="5 fewx year";
+2362       	if SPRTPURP=6 then 	SPRTPURP_="6 1x |<x year";
+2363       	if SPRTPURP=7 then 	SPRTPURP_="7 never";
+2364       	if 					SPRTPURP_="123456789012345678901234567890" then
+2365       						SPRTPURP_="";
+2366       *##;
+2367       						SPRTPURP_1DorED="123456789012345678901234567890";
+2368       	if SPRTPURP=1 then 	SPRTPURP_1DorED="1 purp >1x day or every day";
+2369       	if SPRTPURP=2 then 	SPRTPURP_1DorED="1 purp >1x day or every day";
+2370       	if SPRTPURP=3 then 	SPRTPURP_1DorED="0 purp <1x day";
+2371       	if SPRTPURP=4 then 	SPRTPURP_1DorED="0 purp <1x day";
+2372       	if SPRTPURP=5 then 	SPRTPURP_1DorED="0 purp <1x day";
+2373       	if SPRTPURP=6 then 	SPRTPURP_1DorED="0 purp <1x day";
+2374       	if SPRTPURP=7 then 	SPRTPURP_1DorED="0 purp <1x day";
+2375       	if 					SPRTPURP_1DorED="123456789012345678901234567890" then
+2376       						SPRTPURP_1DorED="";
+2377       *######################################################################;
+2378       *FIGURE 6.4: SPIRITUAL CONNECTION;
+2379       *######################################################################;
+2380       					GOD_="123456789012345678901234567890";
+2381       	if GOD=1 then 	GOD_="1 dont believe";
+2382       	if GOD=2 then 	GOD_="2 dont know, unknowable";
+2383       	if GOD=3 then 	GOD_="3 higher power";
+2384       	if GOD=4 then 	GOD_="4 believe sometimes";
+2385       	if GOD=5 then 	GOD_="5 believe with doubts";
+2386       	if GOD=6 then 	GOD_="6 believe no doubts";
+2387       	if 				GOD_="123456789012345678901234567890" then
+2388       					GOD_="";
+2389       *##;
+2390       					GOD_nodoubt="123456789012345678901234567890";
+2391       	if GOD=1 then 	GOD_nodoubt="0 < believe, no doubts";
+2392       	if GOD=2 then 	GOD_nodoubt="0 < believe, no doubts";
+2393       	if GOD=3 then 	GOD_nodoubt="0 < believe, no doubts";
+2394       	if GOD=4 then 	GOD_nodoubt="0 < believe, no doubts";
+2395       	if GOD=5 then 	GOD_nodoubt="0 < believe, no doubts";
+2396       	if GOD=6 then 	GOD_nodoubt="1 believe, no doubts";
+2397       	if 				GOD_nodoubt="123456789012345678901234567890" then
+2398       					GOD_nodoubt="";
+2399       *######################################################################;
+2400       							POSTLIFEV_="123456789012345678901234567890";
+2401       	if POSTLIFEV=1 then 	POSTLIFEV_="1 Yes, life after death";
+2402       	if POSTLIFEV=2 then 	POSTLIFEV_="0 No, no life after death";
+2403       	if 						POSTLIFEV_="123456789012345678901234567890" then
+2404       							POSTLIFEV_="";
+2405       	if POSTLIFEV_="" & POSTLIFENV=1 then POSTLIFEV_="1 Yes, life after death";
+2406       	if POSTLIFEV_="" & POSTLIFENV=2 then POSTLIFEV_="0 No, no life after death";
+2407       *######################################################################;
+2408       						POPESPKS_="123456789012345678901234567890";
+2409       	if POPESPKS=1 then 	POPESPKS_="1 certainly true";
+2410       	if POPESPKS=2 then 	POPESPKS_="2 probably true";
+2411       	if POPESPKS=3 then 	POPESPKS_="3 Uncertain T or F";
+2412       	if POPESPKS=4 then 	POPESPKS_="4 probably false";
+2413       	if POPESPKS=5 then 	POPESPKS_="5 certainly false";
+2414       	if 					POPESPKS_="123456789012345678901234567890" then
+2415       						POPESPKS_="";
+2416       *##;
+2417       						POPESPKS_CTvsOTH="123456789012345678901234567890";
+2418       	if POPESPKS=1 then 	POPESPKS_CTvsOTH="1 certainly true";
+2419       	if POPESPKS=2 then 	POPESPKS_CTvsOTH="0 other than certainly true";
+2420       	if POPESPKS=3 then 	POPESPKS_CTvsOTH="0 other than certainly true";
+2421       	if POPESPKS=4 then 	POPESPKS_CTvsOTH="0 other than certainly true";
+2422       	if POPESPKS=5 then 	POPESPKS_CTvsOTH="0 other than certainly true";
+2423       	if 					POPESPKS_CTvsOTH="123456789012345678901234567890" then
+2424       						POPESPKS_CTvsOTH="";
+2425       *##;
+2426       						POPESPKS_PTvsOTH="123456789012345678901234567890";
+2427       	if POPESPKS=1 then 	POPESPKS_PTvsOTH="0 other than probably true";
+2428       	if POPESPKS=2 then 	POPESPKS_PTvsOTH="1 probably true";
+2429       	if POPESPKS=3 then 	POPESPKS_PTvsOTH="0 other than probably true";
+2430       	if POPESPKS=4 then 	POPESPKS_PTvsOTH="0 other than probably true";
+2431       	if POPESPKS=5 then 	POPESPKS_PTvsOTH="0 other than probably true";
+2432       	if 					POPESPKS_PTvsOTH="123456789012345678901234567890" then
+2433       						POPESPKS_PTvsOTH="";
+2434       *##;
+2435       						POPESPKS_UCvsOTH="123456789012345678901234567890";
+2436       	if POPESPKS=1 then 	POPESPKS_UCvsOTH="0 other than uncertain";
+2437       	if POPESPKS=2 then 	POPESPKS_UCvsOTH="0 other than uncertain";
+2438       	if POPESPKS=3 then 	POPESPKS_UCvsOTH="1 uncertain";
+2439       	if POPESPKS=4 then 	POPESPKS_UCvsOTH="0 other than uncertain";
+2440       	if POPESPKS=5 then 	POPESPKS_UCvsOTH="0 other than uncertain";
+2441       	if 					POPESPKS_UCvsOTH="123456789012345678901234567890" then
+2442       						POPESPKS_UCvsOTH="";
+2443       *##;
+2444       						POPESPKS_FvsOTH="123456789012345678901234567890";
+2445       	if POPESPKS=1 then 	POPESPKS_FvsOTH="0 other than false";
+2446       	if POPESPKS=2 then 	POPESPKS_FvsOTH="0 other than false";
+2447       	if POPESPKS=3 then 	POPESPKS_FvsOTH="0 other than false";
+2448       	if POPESPKS=4 then 	POPESPKS_FvsOTH="1 Prob or cert false";
+2449       	if POPESPKS=5 then 	POPESPKS_FvsOTH="1 Prob or cert false";
+2450       	if 					POPESPKS_FvsOTH="123456789012345678901234567890" then
+2451       						POPESPKS_FvsOTH="";
+2452       *######################################################################;
+2453
+2454       *						BIBLAUTH_="123456789012345678901234567890";
+2455       *	if BIBLAUTH=1 then 	BIBLAUTH_="1 SA: bible is authority";
+2456       *	if BIBLAUTH=2 then 	BIBLAUTH_="2 A: bible is authority";
+2457       *	if BIBLAUTH=3 then 	BIBLAUTH_="3 nAnD: bible is authority";
+2458       *	if BIBLAUTH=4 then 	BIBLAUTH_="4 D: bible is authority";
+2459       *	if BIBLAUTH=5 then 	BIBLAUTH_="5 SD: bible is authority";
+2460       *	if	 				BIBLAUTH_="123456789012345678901234567890" then
+2461       *						BIBLAUTH_="";
+2462       *######################################################################;
+2463       										*FIGURE 6.6: The Bible;
+2464       *######################################################################;
+2465       							BIBLE_="123456789012345678901234567890";
+2466       	if BIBLE=1 then 		BIBLE_="1 Word of god";
+2467       	if BIBLE=2 then 		BIBLE_="2 Inspired word";
+2468       	if BIBLE=3 then 		BIBLE_="3 Ancient book";
+2469       	if BIBLE=4 then 		BIBLE_="4 Other";
+2470       	if 						BIBLE_="123456789012345678901234567890" then
+2471       							BIBLE_="";
+2472       	if BIBLE_="" & BIBLENV=1 then BIBLE_="1 Word of god";
+2473       	if BIBLE_="" & BIBLENV=2 then BIBLE_="2 Inspired word";
+2474       	if BIBLE_="" & BIBLENV=3 then BIBLE_="3 Ancient book";
+2475       	if BIBLE_="" & BIBLENV=4 then BIBLE_="4 Other";
+2476       *######################################################################;
+2477       *Figure 6.7: Religion, Politics, and Science;
+2478       *######################################################################;
+2479       							PRAYERNV_="1234567890123456789012345678901234567890";
+2480       	if PRAYERNV=1 then 		PRAYERNV_="1 approve read LP in pub school";
+2481       	if PRAYERNV=2 then 		PRAYERNV_="0 disapprove read LP in pub school";
+2482       	if 						PRAYERNV_="1234567890123456789012345678901234567890" then
+2483       							PRAYERNV_="";
+2484       	if PRAYERV=1 then 		PRAYERNV_="1 approve read LP in pub school";
+2485       	if PRAYERV=2 then 		PRAYERNV_="0 disapprove read LP in pub school";
+2486       *######################################################################;
+2487       						GRTWRKS_="123456789012345678901234567890";
+2488       	if GRTWRKS=1 then 	GRTWRKS_="1 SA: grtwrks truth source";
+2489       	if GRTWRKS=2 then 	GRTWRKS_="2 A: grtwrks truth source";
+2490       	if GRTWRKS=3 then 	GRTWRKS_="3 nAnD: grtwrks truth source";
+2491       	if GRTWRKS=4 then 	GRTWRKS_="4 D: grtwrks truth source";
+2492       	if GRTWRKS=5 then 	GRTWRKS_="5 SD: grtwrks truth source";
+2493       	if	 				GRTWRKS_="123456789012345678901234567890" then
+2494       						GRTWRKS_="";
+2495       *##;
+2496       						GRTWRKS_AorSA="123456789012345678901234567890";
+2497       	if GRTWRKS=1 then 	GRTWRKS_AorSA="1 AorSA: grtwrks truth source";
+2498       	if GRTWRKS=2 then 	GRTWRKS_AorSA="1 AorSA: grtwrks truth source";
+2499       	if GRTWRKS=3 then 	GRTWRKS_AorSA="0 grtwrks not truth source";
+2500       	if GRTWRKS=4 then 	GRTWRKS_AorSA="0 grtwrks not truth source";
+2501       	if GRTWRKS=5 then 	GRTWRKS_AorSA="0 grtwrks not truth source";
+2502       	if	 				GRTWRKS_AorSA="123456789012345678901234567890" then
+2503       						GRTWRKS_AorSA="";
+2504
+2505       						FREEMIND_="123456789012345678901234567890";
+2506       	if FREEMIND=1 then 	FREEMIND_="1 SA: must free from trad";
+2507       	if FREEMIND=2 then 	FREEMIND_="2 A: must free from trad";
+2508       	if FREEMIND=3 then 	FREEMIND_="3 nAnD: must free from trad";
+2509       	if FREEMIND=4 then 	FREEMIND_="4 D: must free from trad";
+2510       	if FREEMIND=5 then 	FREEMIND_="5 SD: must free from trad";
+2511       	if	 				FREEMIND_="123456789012345678901234567890" then
+2512       						FREEMIND_="";
+2513       						FREEMIND_AorSA="123456789012345678901234567890";
+2514       	if FREEMIND=1 then 	FREEMIND_AorSA="1 AorSA: must free from trad";
+2515       	if FREEMIND=2 then 	FREEMIND_AorSA="1 AorSA: must free from trad";
+2516       	if FREEMIND=3 then 	FREEMIND_AorSA="0 must not free from trad";
+2517       	if FREEMIND=4 then 	FREEMIND_AorSA="0 must not free from trad";
+2518       	if FREEMIND=5 then 	FREEMIND_AorSA="0 must not free from trad";
+2519       	if	 				FREEMIND_AorSA="123456789012345678901234567890" then
+2520       						FREEMIND_AorSA="";
+2521
+2522       						DECEVIDC_="123456789012345678901234567890";
+2523       	if DECEVIDC=1 then 	DECEVIDC_="1 SA: I rely on reason";
+2524       	if DECEVIDC=2 then 	DECEVIDC_="2 A: I rely on reason";
+2525       	if DECEVIDC=3 then 	DECEVIDC_="3 nAnD: I rely on reason";
+2526       	if DECEVIDC=4 then 	DECEVIDC_="4 D: I rely on reason";
+2527       	if DECEVIDC=5 then 	DECEVIDC_="5 SD: I rely on reason";
+2528       	if	 				DECEVIDC_="123456789012345678901234567890" then
+2529       						DECEVIDC_="";
+2530       						DECEVIDC_AorSA="123456789012345678901234567890";
+2531       	if DECEVIDC=1 then 	DECEVIDC_AorSA="1 AorSA: I rely on reason";
+2532       	if DECEVIDC=2 then 	DECEVIDC_AorSA="1 AorSA: I rely on reason";
+2533       	if DECEVIDC=3 then 	DECEVIDC_AorSA="0 I do not rely on reason";
+2534       	if DECEVIDC=4 then 	DECEVIDC_AorSA="0 I do not rely on reason";
+2535       	if DECEVIDC=5 then 	DECEVIDC_AorSA="0 I do not rely on reason";
+2536       	if	 				DECEVIDC_AorSA="123456789012345678901234567890" then
+2537       						DECEVIDC_AorSA="";
+2538
+2539       						ADVFMSCI_="123456789012345678901234567890";
+2540       	if ADVFMSCI=1 then 	ADVFMSCI_="1 SA: all adv from sci";
+2541       	if ADVFMSCI=2 then 	ADVFMSCI_="2 A: all adv from sci";
+2542       	if ADVFMSCI=3 then 	ADVFMSCI_="3 nAnD: all adv from sci";
+2543       	if ADVFMSCI=4 then 	ADVFMSCI_="4 D: all adv from sci";
+2544       	if ADVFMSCI=5 then 	ADVFMSCI_="5 SD: all adv from sci";
+2545       	if	 				ADVFMSCI_="123456789012345678901234567890" then
+2546       						ADVFMSCI_="";
+2547       						ADVFMSCI_AorSA="123456789012345678901234567890";
+2548       	if ADVFMSCI=1 then 	ADVFMSCI_AorSA="1 AorSA: all adv from sci";
+2549       	if ADVFMSCI=2 then 	ADVFMSCI_AorSA="1 AorSA: all adv from sci";
+2550       	if ADVFMSCI=3 then 	ADVFMSCI_AorSA="0 not all adv from sci";
+2551       	if ADVFMSCI=4 then 	ADVFMSCI_AorSA="0 not all adv from sci";
+2552       	if ADVFMSCI=5 then 	ADVFMSCI_AorSA="0 not all adv from sci";
+2553       	if	 				ADVFMSCI_AorSA="123456789012345678901234567890" then
+2554       						ADVFMSCI_AorSA="";
+2555
+2556       						GODUSA_="123456789012345678901234567890";
+2557       	if GODUSA=1 then 	GODUSA_="1 SA: US is gods plan";
+2558       	if GODUSA=2 then 	GODUSA_="2 A: US is gods plan";
+2559       	if GODUSA=3 then 	GODUSA_="3 nAnD: US is gods plan";
+2560       	if GODUSA=4 then 	GODUSA_="4 D: US is gods plan";
+2561       	if GODUSA=5 then 	GODUSA_="5 SD: US is gods plan";
+2562       	if	 				GODUSA_="123456789012345678901234567890" then
+2563       						GODUSA_="";
+2564       						GODUSA_AorSA="123456789012345678901234567890";
+2565       	if GODUSA=1 then 	GODUSA_AorSA="1 AorSA: US is gods plan";
+2566       	if GODUSA=2 then 	GODUSA_AorSA="1 AorSA: US is gods plan";
+2567       	if GODUSA=3 then 	GODUSA_AorSA="0 US is not gods plan";
+2568       	if GODUSA=4 then 	GODUSA_AorSA="0 US is not gods plan";
+2569       	if GODUSA=5 then 	GODUSA_AorSA="0 US is not gods plan";
+2570       	if	 				GODUSA_AorSA="123456789012345678901234567890" then
+2571       						GODUSA_AorSA="";
+2572
+2573       						GOVCHRST_="123456789012345678901234567890";
+2574       	if GOVCHRST=1 then 	GOVCHRST_="1 SA: Fed should be Christian";
+2575       	if GOVCHRST=2 then 	GOVCHRST_="2 A: Fed should be Christian";
+2576       	if GOVCHRST=3 then 	GOVCHRST_="3 nAnD: Fed should be Christian";
+2577       	if GOVCHRST=4 then 	GOVCHRST_="4 D: Fed should be Christian";
+2578       	if GOVCHRST=5 then 	GOVCHRST_="5 SD: Fed should be Christian";
+2579       	if	 				GOVCHRST_="123456789012345678901234567890" then
+2580       						GOVCHRST_="";
+2581       						GOVCHRST_AorSA="1234567890123456789012345678901234567890";
+2582       	if GOVCHRST=1 then 	GOVCHRST_AorSA="1 AorSA: Fed should be Christian";
+2583       	if GOVCHRST=2 then 	GOVCHRST_AorSA="1 AorSA: Fed should be Christian";
+2584       	if GOVCHRST=3 then 	GOVCHRST_AorSA="0 Fed should not be Christian";
+2585       	if GOVCHRST=4 then 	GOVCHRST_AorSA="0 Fed should not be Christian";
+2586       	if GOVCHRST=5 then 	GOVCHRST_AorSA="0 Fed should not be Christian";
+2587       	if	 				GOVCHRST_AorSA="1234567890123456789012345678901234567890" then
+2588       						GOVCHRST_AorSA="";
+2589
+2590       						RELIGINF_="123456789012345678901234567890";
+2591       	if RELIGINF=1 then 	RELIGINF_="1 SA: US better < rel inf";
+2592       	if RELIGINF=2 then 	RELIGINF_="2 A: US better < rel inf";
+2593       	if RELIGINF=3 then 	RELIGINF_="3 nAnD: US better < rel inf";
+2594       	if RELIGINF=4 then 	RELIGINF_="4 D: US better < rel inf";
+2595       	if RELIGINF=5 then 	RELIGINF_="5 SD: US better < rel inf";
+2596       	if	 				RELIGINF_="123456789012345678901234567890" then
+2597       						RELIGINF_="";
+2598       						RELIGINF_AorSA="123456789012345678901234567890";
+2599       	if RELIGINF=1 then 	RELIGINF_AorSA="1 AorSA: US better < rel inf";
+2600       	if RELIGINF=2 then 	RELIGINF_AorSA="1 AorSA: US better < rel inf";
+2601       	if RELIGINF=3 then 	RELIGINF_AorSA="0 US not better < rel inf";
+2602       	if RELIGINF=4 then 	RELIGINF_AorSA="0 US not better < rel inf";
+2603       	if RELIGINF=5 then 	RELIGINF_AorSA="0 US not better < rel inf";
+2604       	if	 				RELIGINF_AorSA="123456789012345678901234567890" then
+2605       						RELIGINF_AorSA="";
+2606       *######################################################################;
+2607       *Figure 6.8: Sexual Morality
+2608       *######################################################################;
+2609       						PILLOK_="123456789012345678901234567890";
+2610       	if PILLOK=1 then 	PILLOK_="1 SA: ok teen pill";
+2611       	if PILLOK=2 then 	PILLOK_="2 A: ok teen pill";
+2612       	if PILLOK=3 then 	PILLOK_="3 D: ok teen pill";
+2613       	if PILLOK=4 then 	PILLOK_="4 SD: ok teen pill";
+2614       	if	 				PILLOK_="123456789012345678901234567890" then
+2615       						PILLOK_="";
+2616       						PILLOK_AorSA="123456789012345678901234567890";
+2617       	if PILLOK=1 then 	PILLOK_AorSA="1 AorSA: ok teen pill";
+2618       	if PILLOK=2 then 	PILLOK_AorSA="1 AorSA: ok teen pill";
+2619       	if PILLOK=3 then 	PILLOK_AorSA="0 not ok teen pill";
+2620       	if PILLOK=4 then 	PILLOK_AorSA="0 not ok teen pill";
+2621       	if	 				PILLOK_AorSA="123456789012345678901234567890" then
+2622       						PILLOK_AorSA="";
+2623
+2624       						SEXEDUC_="123456789012345678901234567890";
+2625       	if SEXEDUC=1 then 	SEXEDUC_="1 in favor: sex ed in pub sch";
+2626       	if SEXEDUC=2 then 	SEXEDUC_="2 oppose: sex ed in pub sch";
+2627       	if SEXEDUC=3 then 	SEXEDUC_="3 depends:  sex ed in pub sch";
+2628       	if	 				SEXEDUC_="123456789012345678901234567890" then
+2629       						SEXEDUC_="";
+2630       						SEXEDUC_favor="123456789012345678901234567890";
+2631       	if SEXEDUC=1 then 	SEXEDUC_favor="1 in favor: sex ed in pub sch";
+2632       	if SEXEDUC=2 then 	SEXEDUC_favor="0 not in favor sex ed in sch";
+2633       	if SEXEDUC=3 then 	SEXEDUC_favor="0 not in favor sex ed in sch";
+2634       	if	 				SEXEDUC_favor="123456789012345678901234567890" then
+2635       						SEXEDUC_favor="";
+2636
+2637       						DIVLAW_="123456789012345678901234567890";
+2638       	if DIVLAW=1 then 	DIVLAW_="1 Easier divorce";
+2639       	if DIVLAW=2 then 	DIVLAW_="2 Difficult divorce";
+2640       	if DIVLAW=3 then 	DIVLAW_="3 As is";
+2641       	if 					DIVLAW_="123456789012345678901234567890" then
+2642       						DIVLAW_="";
+2643       	if DIVLAW_="" & DIVLAWV=1 then DIVLAW_="1 Easier divorce";
+2644       	if DIVLAW_="" & DIVLAWV=2 then DIVLAW_="2 Difficult divorce";
+2645       	if DIVLAW_="" & DIVLAWV=3 then DIVLAW_="3 As is";
+2646       	if DIVLAW_="" & DIVLAWNV=1 then DIVLAW_="1 Easier divorce";
+2647       	if DIVLAW_="" & DIVLAWNV=2 then DIVLAW_="2 Difficult divorce";
+2648       	if DIVLAW_="" & DIVLAWNV=3 then DIVLAW_="3 As is";
+2649       										DIVLAW_easier="12345678901234567890";
+2650       if DIVLAW_="1 Easier divorce" then 		DIVLAW_easier="1 easier divorce";
+2651       if DIVLAW_="2 Difficult divorce" then 	DIVLAW_easier="0 not easier divorce";;
+2652       if DIVLAW_="3 As is" then 				DIVLAW_easier="0 not easier divorce";
+2653       if										DIVLAW_easier="12345678901234567890" then
+2654       										DIVLAW_easier="";
+2655
+2656       						PREMARSX_="1234567890123456789012345678901234567890";
+2657       	if PREMARSX=1 then 	PREMARSX_="1 always wrong: premarsex";
+2658       	if PREMARSX=2 then 	PREMARSX_="2 almost always wrong: premarsex";
+2659       	if PREMARSX=3 then 	PREMARSX_="3 sometimes wrong: premarsex";
+2660       	if PREMARSX=4 then 	PREMARSX_="4 not wrong: premarsex";
+2661       	if	 				PREMARSX_="1234567890123456789012345678901234567890" then
+2662       						PREMARSX_="";
+2663       						PREMARSX_NW="1234567890123456789012345678901234567890";
+2664       	if PREMARSX=1 then 	PREMARSX_NW="0 wrong: premarsex";
+2665       	if PREMARSX=2 then 	PREMARSX_NW="0 wrong: premarsex";
+2666       	if PREMARSX=3 then 	PREMARSX_NW="0 wrong: premarsex";
+2667       	if PREMARSX=4 then 	PREMARSX_NW="1 not wrong: premarsex";
+2668       	if	 				PREMARSX_NW="1234567890123456789012345678901234567890" then
+2669       						PREMARSX_NW="";
+2670
+2671       						TEENSEX_="1234567890123456789012345678901234567890";
+2672       	if TEENSEX=1 then 	TEENSEX_="1 always wrong: teensex";
+2673       	if TEENSEX=2 then 	TEENSEX_="2 almost always wrong: teensex";
+2674       	if TEENSEX=3 then 	TEENSEX_="3 sometimes wrong: teensex";
+2675       	if TEENSEX=4 then 	TEENSEX_="4 not wrong: teensex";
+2676       	if	 				TEENSEX_="1234567890123456789012345678901234567890" then
+2677       						TEENSEX_="";
+2678       						TEENSEX_NW="1234567890123456789012345678901234567890";
+2679       	if TEENSEX=1 then 	TEENSEX_NW="0 wrong: teensex";
+2680       	if TEENSEX=2 then 	TEENSEX_NW="0 wrong: teensex";
+2681       	if TEENSEX=3 then 	TEENSEX_NW="0 wrong: teensex";
+2682       	if TEENSEX=4 then 	TEENSEX_NW="1 not wrong: teensex";
+2683       	if	 				TEENSEX_NW="1234567890123456789012345678901234567890" then
+2684       						TEENSEX_NW="";
+2685
+2686       						XMARSEX_="1234567890123456789012345678901234567890";
+2687       	if XMARSEX=1 then 	XMARSEX_="1 always wrong: x mar sex";
+2688       	if XMARSEX=2 then 	XMARSEX_="2 almost always wrong: x mar sex";
+2689       	if XMARSEX=3 then 	XMARSEX_="3 sometimes wrong: x mar sex";
+2690       	if XMARSEX=4 then 	XMARSEX_="4 not wrong: x mar sex";
+2691       	if	 				XMARSEX_="1234567890123456789012345678901234567890" then
+2692       						XMARSEX_="";
+2693       						XMARSEX_NW="1234567890123456789012345678901234567890";
+2694       	if XMARSEX=1 then 	XMARSEX_NW="0 wrong: x mar sex";
+2695       	if XMARSEX=2 then 	XMARSEX_NW="0 wrong: x mar sex";
+2696       	if XMARSEX=3 then 	XMARSEX_NW="0 wrong: x mar sex";
+2697       	if XMARSEX=4 then 	XMARSEX_NW="1 not wrong: x mar sex";
+2698       	if	 				XMARSEX_NW="1234567890123456789012345678901234567890" then
+2699       						XMARSEX_NW="";
+2700
+2701       						MARHOMO_="123456789012345678901234567890";
+2702       	if MARHOMO=1 then 	MARHOMO_="1 SA: gay marriage ok";
+2703       	if MARHOMO=2 then 	MARHOMO_="2 A: gay marriage ok";
+2704       	if MARHOMO=3 then 	MARHOMO_="3 nAnD: gay marriage ok";
+2705       	if MARHOMO=4 then 	MARHOMO_="4 D: gay marriage ok";
+2706       	if MARHOMO=5 then 	MARHOMO_="5 SD: gay marriage ok";
+2707       	if	 				MARHOMO_="123456789012345678901234567890" then
+2708       						MARHOMO_="";
+2709       						MARHOMO_AorSA="123456789012345678901234567890";
+2710       	if MARHOMO=1 then 	MARHOMO_AorSA="1 AorSA: gay marriage ok";
+2711       	if MARHOMO=2 then 	MARHOMO_AorSA="1 AorSA: gay marriage ok";
+2712       	if MARHOMO=3 then 	MARHOMO_AorSA="0 gay marriage not ok";
+2713       	if MARHOMO=4 then 	MARHOMO_AorSA="0 gay marriage not ok";
+2714       	if MARHOMO=5 then 	MARHOMO_AorSA="0 gay marriage not ok";
+2715       	if	 				MARHOMO_AorSA="123456789012345678901234567890" then
+2716       						MARHOMO_AorSA="";
+2717
+2718       						HOMOSEX_="123456789012345678901234567890";
+2719       	if HOMOSEX=1 then 	HOMOSEX_="1 always wrong: homosex";
+2720       	if HOMOSEX=2 then 	HOMOSEX_="2 almst always wrong: homosex";
+2721       	if HOMOSEX=3 then 	HOMOSEX_="3 sometimes wrong: homosex";
+2722       	if HOMOSEX=4 then 	HOMOSEX_="4 not wrong: homosex";
+2723       	*if HOMOSEX=5 then 	HOMOSEX_="5 other: homosex"; *NO OBS;
+2724       	if	 				HOMOSEX_="123456789012345678901234567890" then
+2725       						HOMOSEX_="";
+2726       						HOMOSEX_NW="123456789012345678901234567890";
+2727       	if HOMOSEX=1 then 	HOMOSEX_NW="0 wrong: homosex";
+2728       	if HOMOSEX=2 then 	HOMOSEX_NW="0 wrong: homosex";
+2729       	if HOMOSEX=3 then 	HOMOSEX_NW="0 wrong: homosex";
+2730       	if HOMOSEX=4 then 	HOMOSEX_NW="1 not wrong: homosex";
+2731       	if	 				HOMOSEX_NW="123456789012345678901234567890" then
+2732       						HOMOSEX_NW="";
+2733
+2734       						PORNLAW_="123456789012345678901234567890";
+2735       	if PORNLAW=1 then 	PORNLAW_="1 laws against, any age";
+2736       	if PORNLAW=2 then 	PORNLAW_="2 laws against, <18";
+2737       	if PORNLAW=3 then 	PORNLAW_="3 no laws";
+2738       	if	 				PORNLAW_="123456789012345678901234567890" then
+2739       						PORNLAW_="";
+2740       						PORNLAW_18law="123456789012345678901234567890";
+2741       	if PORNLAW=1 then 	PORNLAW_18law="0 outlaw or no law";
+2742       	if PORNLAW=2 then 	PORNLAW_18law="1 law for <18";
+2743       	if PORNLAW=3 then 	PORNLAW_18law="0 outlaw or no law";
+2744       	if	 				PORNLAW_18law="123456789012345678901234567890" then
+2745       						PORNLAW_18law="";
+2746
+2747       						XMOVIE_="123456789012345678901234567890";
+2748       	if XMOVIE=1 then 	XMOVIE_="1 Yes, porn in last year";
+2749       	if XMOVIE=2 then 	XMOVIE_="0 No, porn in last year";
+2750       	if	 				XMOVIE_="123456789012345678901234567890" then
+2751       						XMOVIE_="";
+2752       *######################################################################;
+2753       *Figure 6.9: Abortion
+2754       *######################################################################;
+2755
+2756       						PROLIFE_="123456789012345678901234567890";
+2757       	if PROLIFE=1 then 	PROLIFE_="1 SA: I am pro-life";
+2758       	if PROLIFE=2 then 	PROLIFE_="2 A: I am pro-life";
+2759       	if PROLIFE=3 then 	PROLIFE_="3 nAnD: I am pro-life";
+2760       	if PROLIFE=4 then 	PROLIFE_="4 D: I am pro-life";
+2761       	if PROLIFE=5 then 	PROLIFE_="5 SD: I am pro-life";
+2762       	if	 				PROLIFE_="123456789012345678901234567890" then
+2763       						PROLIFE_="";
+2764       						PROLIFE_SAorA="123456789012345678901234567890";
+2765       	if PROLIFE=1 then 	PROLIFE_SAorA="1 SA or A: I am pro-life";
+2766       	if PROLIFE=2 then 	PROLIFE_SAorA="1 SA or A: I am pro-life";
+2767       	if PROLIFE=3 then 	PROLIFE_SAorA="0 not SA pro-life";
+2768       	if PROLIFE=4 then 	PROLIFE_SAorA="0 not SA pro-life";
+2769       	if PROLIFE=5 then 	PROLIFE_SAorA="0 not SA pro-life";
+2770       	if	 				PROLIFE_SAorA="123456789012345678901234567890" then
+2771       						PROLIFE_SAorA="";
+2772       						PROLIFE_A="123456789012345678901234567890";
+2773       	if PROLIFE=1 then 	PROLIFE_A="0 not A pro-life";
+2774       	if PROLIFE=2 then 	PROLIFE_A="1 A: I am pro-life";
+2775       	if PROLIFE=3 then 	PROLIFE_A="0 not A pro-life";
+2776       	if PROLIFE=4 then 	PROLIFE_A="0 not A pro-life";
+2777       	if PROLIFE=5 then 	PROLIFE_A="0 not A pro-life";
+2778       	if	 				PROLIFE_A="123456789012345678901234567890" then
+2779       						PROLIFE_A="";
+2780
+2781       						PROCHOIC_="123456789012345678901234567890";
+2782       	if PROCHOIC=1 then 	PROCHOIC_="1 SA: I am pro-choice";
+2783       	if PROCHOIC=2 then 	PROCHOIC_="2 A: I am pro-choice";
+2784       	if PROCHOIC=3 then 	PROCHOIC_="3 nAnD: I am pro-choice";
+2785       	if PROCHOIC=4 then 	PROCHOIC_="4 D: I am pro-choice";
+2786       	if PROCHOIC=5 then 	PROCHOIC_="5 SD: I am pro-choice";
+2787       	if	 				PROCHOIC_="123456789012345678901234567890" then
+2788       						PROCHOIC_="";
+2789       						PROCHOIC_SAorA="123456789012345678901234567890";
+2790       	if PROCHOIC=1 then 	PROCHOIC_SAorA="1 SA or A: I am pro-choice";
+2791       	if PROCHOIC=2 then 	PROCHOIC_SAorA="1 SA or A: I am pro-choice";
+2792       	if PROCHOIC=3 then 	PROCHOIC_SAorA="0 not SA pro-choice";
+2793       	if PROCHOIC=4 then 	PROCHOIC_SAorA="0 not SA pro-choice";
+2794       	if PROCHOIC=5 then 	PROCHOIC_SAorA="0 not SA pro-choice";
+2795       	if	 				PROCHOIC_SAorA="123456789012345678901234567890" then
+2796       						PROCHOIC_SAorA="";
+2797       						PROCHOIC_A="123456789012345678901234567890";
+2798       	if PROCHOIC=1 then 	PROCHOIC_A="0 not A pro-choice";
+2799       	if PROCHOIC=2 then 	PROCHOIC_A="1 A: I am pro-choice";
+2800       	if PROCHOIC=3 then 	PROCHOIC_A="0 not A pro-choice";
+2801       	if PROCHOIC=4 then 	PROCHOIC_A="0 not A pro-choice";
+2802       	if PROCHOIC=5 then 	PROCHOIC_A="0 not A pro-choice";
+2803       	if	 				PROCHOIC_A="123456789012345678901234567890" then
+2804       						PROCHOIC_A="";
+2805
+2806       						ABDEFECT_="123456789012345678901234567890";
+2807       	if ABDEFECT=1 then 	ABDEFECT_="1 Yes, abort ok if defect";
+2808       	if ABDEFECT=2 then 	ABDEFECT_="2 No, abort ok if defect";
+2809       	if	 				ABDEFECT_="123456789012345678901234567890" then
+2810       						ABDEFECT_="";
+2811       	if ABDEFECT_="" & ABDEFECTG=1 then ABDEFECT_="1 Yes, abort ok if defect";
+2812       	if ABDEFECT_="" & ABDEFECTG=2 then ABDEFECT_="2 No, abort ok if defect";
+2813       													ABDEFECT_YES="123456789012345678901234567890";
+2814       	if ABDEFECT_="1 Yes, abort ok if defect" then 	ABDEFECT_YES="1 Yes, abort ok if defect";
+2815       	if ABDEFECT_="2 No, abort ok if defect" then 	ABDEFECT_YES="0 No, abort ok if defect";
+2816       	if	 											ABDEFECT_YES="123456789012345678901234567890" then
+2817       													ABDEFECT_YES="";
+2818
+2819       						ABNOMORE_="123456789012345678901234567890";
+2820       	if ABNOMORE=1 then 	ABNOMORE_="1 Yes, abort ok if want nomore";
+2821       	if ABNOMORE=2 then 	ABNOMORE_="2 No, abort ok if want nomore";
+2822       	if	 				ABNOMORE_="123456789012345678901234567890" then
+2823       						ABNOMORE_="";
+2824       	if ABNOMORE_="" & ABNOMOREG=1 then ABNOMORE_="1 Yes, abort ok if want nomore";
+2825       	if ABNOMORE_="" & ABNOMOREG=2 then ABNOMORE_="2 No, abort ok if want nomore";
+2826       														ABNOMORE_YES="123456789012345678901234567890";
+2827       	if ABNOMORE_="1 Yes, abort ok if want nomore" then 	ABNOMORE_YES="1 Yes, abort ok if want nomore";
+2828       	if ABNOMORE_="2 No, abort ok if want nomore" then 	ABNOMORE_YES="0 No, abort ok if want nomore";
+2829       	if	 												ABNOMORE_YES="123456789012345678901234567890" then
+2830       														ABNOMORE_YES="";
+2831
+2832       						ABHLTH_="123456789012345678901234567890";
+2833       	if ABHLTH=1 then 	ABHLTH_="1 Yes, abort ok if mom hlth";
+2834       	if ABHLTH=2 then 	ABHLTH_="2 No, abort ok if mom hlth";
+2835       	if	 				ABHLTH_="123456789012345678901234567890" then
+2836       						ABHLTH_="";
+2837       	if ABHLTH_="" & ABHLTHG=1 then ABHLTH_="1 Yes, abort ok if mom hlth";
+2838       	if ABHLTH_="" & ABHLTHG=2 then ABHLTH_="2 No, abort ok if mom hlth";
+2839       													ABHLTH_YES="123456789012345678901234567890";
+2840       	if ABHLTH_="1 Yes, abort ok if mom hlth" then 	ABHLTH_YES="1 Yes, abort ok if mom hlth";
+2841       	if ABHLTH_="2 No, abort ok if mom hlth" then 	ABHLTH_YES="0 No, abort ok if mom hlth";
+2842       	if	 											ABHLTH_YES="123456789012345678901234567890" then
+2843       													ABHLTH_YES="";
+2844
+2845       						ABPOOR_="123456789012345678901234567890";
+2846       	if ABPOOR=1 then 	ABPOOR_="1 Yes, abort ok if poor";
+2847       	if ABPOOR=2 then 	ABPOOR_="2 No, abort ok if poor";
+2848       	if	 				ABPOOR_="123456789012345678901234567890" then
+2849       						ABPOOR_="";
+2850       	if ABPOOR_="" & ABPOORG=1 then ABPOOR_="1 Yes, abort ok if poor";
+2851       	if ABPOOR_="" & ABPOORG=2 then ABPOOR_="2 No, abort ok if poor";
+2852       												ABPOOR_YES="123456789012345678901234567890";
+2853       	if ABPOOR_="1 Yes, abort ok if poor" then 	ABPOOR_YES="1 Yes, abort ok if poor";
+2854       	if ABPOOR_="2 No, abort ok if poor" then 	ABPOOR_YES="0 No, abort ok if poor";
+2855       	if	 										ABPOOR_YES="123456789012345678901234567890" then
+2856       												ABPOOR_YES="";
+2857
+2858       						ABRAPE_="123456789012345678901234567890";
+2859       	if ABRAPE=1 then 	ABRAPE_="1 Yes, abort ok if rape";
+2860       	if ABRAPE=2 then 	ABRAPE_="2 No, abort ok if rape";
+2861       	if	 				ABRAPE_="123456789012345678901234567890" then
+2862       						ABRAPE_="";
+2863       	if ABRAPE_="" & ABRAPEG=1 then ABRAPE_="1 Yes, abort ok if rape";
+2864       	if ABRAPE_="" & ABRAPEG=2 then ABRAPE_="2 No, abort ok if rape";
+2865       												ABRAPE_YES="123456789012345678901234567890";
+2866       	if ABRAPE_="1 Yes, abort ok if rape" then 	ABRAPE_YES="1 Yes, abort ok if rape";
+2867       	if ABRAPE_="2 No, abort ok if rape" then 	ABRAPE_YES="0 No, abort ok if rape";
+2868       	if	 										ABRAPE_YES="123456789012345678901234567890" then
+2869       												ABRAPE_YES="";
+2870
+2871       						ABSINGLE_="123456789012345678901234567890";
+2872       	if ABSINGLE=1 then 	ABSINGLE_="1 Yes, abort ok if single";
+2873       	if ABSINGLE=2 then 	ABSINGLE_="2 No, abort ok if single";
+2874       	if	 				ABSINGLE_="123456789012345678901234567890" then
+2875       						ABSINGLE_="";
+2876       	if ABSINGLE_="" & ABSINGLEG=1 then ABSINGLE_="1 Yes, abort ok if single";
+2877       	if ABSINGLE_="" & ABSINGLEG=2 then ABSINGLE_="2 No, abort ok if single";
+2878       													ABSINGLE_YES="123456789012345678901234567890";
+2879       	if ABSINGLE_="1 Yes, abort ok if single" then 	ABSINGLE_YES="1 Yes, abort ok if single";
+2880       	if ABSINGLE_="2 No, abort ok if single" then 	ABSINGLE_YES="0 No, abort ok if single";
+2881       	if	 											ABSINGLE_YES="123456789012345678901234567890" then
+2882       													ABSINGLE_YES="";
+2883
+2884       						ABANY_="123456789012345678901234567890";
+2885       	if ABANY=1 then 	ABANY_="1 Yes, abort ok any reason";
+2886       	if ABANY=2 then 	ABANY_="2 No, abort ok any reason";
+2887       	if	 				ABANY_="123456789012345678901234567890" then
+2888       						ABANY_="";
+2889       	if ABANY_="" & ABANYG=1 then ABANY_="1 Yes, abort ok any reason";
+2890       	if ABANY_="" & ABANYG=2 then ABANY_="2 No, abort ok any reason";
+2891       													ABANY_YES="123456789012345678901234567890";
+2892       	if ABANY_="1 Yes, abort ok any reason" then 	ABANY_YES="1 Yes, abort ok any reason";
+2893       	if ABANY_="2 No, abort ok any reason" then 		ABANY_YES="0 No, abort ok any reason";
+2894       	if	 											ABANY_YES="123456789012345678901234567890" then
+2895       													ABANY_YES="";
+2896
+2897       *COMPLEXITY SCORE;
+2898       if ABDEFECT=1 then ABCOMPLEX_1y = 1;
+2899       if ABDEFECT=2 then ABCOMPLEX_1y = 0;
+2900       if ABNOMORE=1 then ABCOMPLEX_2y = 1;
+2901       if ABNOMORE=2 then ABCOMPLEX_2y = 0;
+2902       if ABHLTH=1 then ABCOMPLEX_3y = 1;
+2903       if ABHLTH=2 then ABCOMPLEX_3y = 0;
+2904       if ABPOOR=1 then ABCOMPLEX_4y = 1;
+2905       if ABPOOR=2 then ABCOMPLEX_4y = 0;
+2906       if ABRAPE=1 then ABCOMPLEX_5y = 1;
+2907       if ABRAPE=2 then ABCOMPLEX_5y = 0;
+2908       if ABSINGLE=1 then ABCOMPLEX_6y = 1;
+2909       if ABSINGLE=2 then ABCOMPLEX_6y = 0;
+2910
+2911       if ABDEFECT=2 then ABCOMPLEX_1n =-1;
+2912       if ABDEFECT=1 then ABCOMPLEX_1n =0;
+2913       if ABNOMORE=2 then ABCOMPLEX_2n =-1;
+2914       if ABNOMORE=1 then ABCOMPLEX_2n =0;
+2915       if ABHLTH=2 then ABCOMPLEX_3n =-1;
+2916       if ABHLTH=1 then ABCOMPLEX_3n =0;
+2917       if ABPOOR=2 then ABCOMPLEX_4n =-1;
+2918       if ABPOOR=1 then ABCOMPLEX_4n =0;
+2919       if ABRAPE=2 then ABCOMPLEX_5n =-1;
+2920       if ABRAPE=1 then ABCOMPLEX_5n =0;
+2921       if ABSINGLE=2 then ABCOMPLEX_6n =-1;
+2922       if ABSINGLE=1 then ABCOMPLEX_6n =0;
+2923       ABCOMPLEX_d = ABCOMPLEX_1y + ABCOMPLEX_2y + ABCOMPLEX_3y + ABCOMPLEX_4y +
+2924        ABCOMPLEX_5y + ABCOMPLEX_6y + ABCOMPLEX_1n + ABCOMPLEX_2n + ABCOMPLEX_3n +
+2925       ABCOMPLEX_4n + ABCOMPLEX_5n + ABCOMPLEX_6n;
+2926       if ABCOMPLEX_d=-6 then ABCOMPLEX=0;
+2927       if ABCOMPLEX_d=6 then ABCOMPLEX=0;
+2928       if ABCOMPLEX_d=-4 then ABCOMPLEX=1;
+2929       if ABCOMPLEX_d=4 then ABCOMPLEX=1;
+2930       if ABCOMPLEX_d=-2 then ABCOMPLEX=2;
+2931       if ABCOMPLEX_d=2 then ABCOMPLEX=2;
+2932       if ABCOMPLEX_d=0 then ABCOMPLEX=3;
+2933       *clear out any "I don't know" / missing, per methodology;
+2934       if ABDEFECT<0 then ABCOMPLEX=.;
+2935       if ABNOMORE<0 then ABCOMPLEX=.;
+2936       if ABHLTH<0 then ABCOMPLEX=.;
+2937       if ABPOOR<0 then ABCOMPLEX=.;
+2938       if ABRAPE<0 then ABCOMPLEX=.;
+2939       if ABSINGLE<0 then ABCOMPLEX=.;
+2940       if ABCOMPLEX>0 then ABCOMPLEX_="0 conflicted";
+2941       if ABCOMPLEX=0 then ABCOMPLEX_="1 polarized";
+2942
+2943       *######################################################################;
+2944       *Figure 6.10: Assisted Suicide
+2945       *######################################################################;
+2946
+2947
+2948       						LETDIE1_="123456789012345678901234567890";
+2949       	if LETDIE1=1 then 	LETDIE1_="1 Yes, can die if P wants";
+2950       	if LETDIE1=2 then 	LETDIE1_="0 No, can die if P wants";
+2951       	if	 				LETDIE1_="123456789012345678901234567890" then
+2952       						LETDIE1_="";
+2953
+2954       							SUICIDE1_="123456789012345678901234567890";
+2955       	if SUICIDE1_=1 then 	SUICIDE1_="1 Yes, suicide ok if disease";
+2956       	if SUICIDE1_=2 then 	SUICIDE1_="0 No, suicide ok if disease";
+2957       	if	 					SUICIDE1_="123456789012345678901234567890" then
+2958       							SUICIDE1_="";
+2959       	if SUICIDE1_="" & SUICIDE1G=1 then SUICIDE1_="1 Yes, suicide ok if disease";
+2960       	if SUICIDE1_="" & SUICIDE1G=2 then SUICIDE1_="0 No, suicide ok if disease";
+2961
+2962       							SUICIDE2_="123456789012345678901234567890";
+2963       	if SUICIDE2_=1 then 	SUICIDE2_="1 Yes, suicide ok if bankrupt";
+2964       	if SUICIDE2_=2 then 	SUICIDE2_="0 No, suicide ok if bankrupt";
+2965       	if	 					SUICIDE2_="123456789012345678901234567890" then
+2966       							SUICIDE2_="";
+2967       	if SUICIDE2_="" & SUICIDE2G=1 then SUICIDE2_="1 Yes, suicide ok if bankrupt";
+2968       	if SUICIDE2_="" & SUICIDE2G=2 then SUICIDE2_="0 No, suicide ok if bankrupt";
+2969
+2970       							SUICIDE3_="12345678901234567890123456789012345";
+2971       	if SUICIDE3_=1 then 	SUICIDE3_="1 Yes, suicide ok if dishonored";
+2972       	if SUICIDE3_=2 then 	SUICIDE3_="0 No, suicide ok if dishonored";
+2973       	if	 					SUICIDE3_="12345678901234567890123456789012345" then
+2974       							SUICIDE3_="";
+2975       	if SUICIDE3_="" & SUICIDE3G=1 then SUICIDE3_="1 Yes, suicide ok if dishonored";
+2976       	if SUICIDE3_="" & SUICIDE3G=2 then SUICIDE3_="0 No, suicide ok if dishonored";
+2977
+2978       							SUICIDE4_="123456789012345678901234567890";
+2979       	if SUICIDE4_=1 then 	SUICIDE4_="1 Yes, suicide ok if tired";
+2980       	if SUICIDE4_=2 then 	SUICIDE4_="0 No, suicide ok if tired";
+2981       	if	 					SUICIDE4_="123456789012345678901234567890" then
+2982       							SUICIDE4_="";
+2983       	if SUICIDE4_="" & SUICIDE4G=1 then SUICIDE4_="1 Yes, suicide ok if tired";
+2984       	if SUICIDE4_="" & SUICIDE4G=2 then SUICIDE4_="0 No, suicide ok if tired";
+2985       *######################################################################;
+2986       *Figure 6.11: Capital Punishment
+2987       *######################################################################;
+2988       							CAPPUN_="12345678901234567890123456789012345";
+2989       	if CAPPUN=1 then 		CAPPUN_="1 Favor: capital punishment";
+2990       	if CAPPUN=2 then 		CAPPUN_="0 Oppose: capital punishment";
+2991       	if	 					CAPPUN_="12345678901234567890123456789012345" then
+2992       							CAPPUN_="";
+2993
+2994       if Latino=1 & Y_RELTRAD3="Catholic" then temp_cath=1;
+2995       if Latino=0 & Y_RELTRAD3="Catholic" then temp_cath=2;
+2996       if RELTRAD3^="Catholic" & temp_cath=1 then LW_leavers="Latino Cath leaver";
+2997       if RELTRAD3^="Catholic" & temp_cath=2 then LW_leavers="White Cath leaver";
+2998
+2999       /*Chapter 7 recodes*/
+3000
+3001       if PARTYID=3 | PARTYID=7 then PARTYID_="3 Independent or Other";
+3002       if PARTYID=0 | PARTYID=1 | PARTYID=2 then PARTYID_="1 Democrat";
+3003       if PARTYID=4 | PARTYID=5 | PARTYID=6 then PARTYID_="2 Republican";
+3004
+3005       if COURTSNV=2 then COURTS_="Not harshly enough";
+3006       if COURTSNV=1 then COURTS_="Too harshly";
+3007       if COURTSNV=3 then COURTS_="About right";
+3008       if COURTSV=2 then COURTS_="Not harshly enough";
+3009       if COURTSV=1 then COURTS_="Too harshly";
+3010       if COURTSV=3 then COURTS_="About right";
+3011       if COURTS_="" & COURTS=1 then COURTS_="Too harshly";
+3012       if COURTS_="" & COURTS=2 then COURTS_="Not harshly enough";
+3013       if COURTS_="" & COURTS=3 then COURTS_="About right";
+3014
+3015       if GRASSV=2 then GRASS_="MJ should NOT be legal";
+3016       if GRASSV=1 then GRASS_="MJ should be legal";
+3017       if GRASSNV=2 then GRASS_="MJ should NOT be legal";
+3018       if GRASSNV=1 then GRASS_="MJ should be legal";
+3019       if GRASS_="" & GRASS=1 then GRASS_="MJ should be legal";
+3020       if GRASS_="" & GRASS=2 then GRASS_="Should not be legal";
+3021
+3022       if RELTRAD3^=Y_RELTRAD3 then leaver=1;
+3023       if RELTRAD3=Y_RELTRAD3 then leaver=0;
+3024       if RELTRAD3="" then leaver=.;
+3025       if Y_RELTRAD3="" then leaver=.;
+3026       if Y_RELTRAD3="Catholic" & leaver=1 then leaver_cat="1 Cath leaver";
+3027       if Y_RELTRAD3="Conservative" & leaver=1 then leaver_cat="3 CP leaver";
+3028       if Y_RELTRAD3="Mainline" & leaver=1 then leaver_cat="2 MP leaver";
+3029       if Y_RELTRAD3="None" & leaver=1 then leaver_cat="4 None leaver";
+3030       if Y_RELTRAD3="Other" & leaver=1 then leaver_cat="5 Oth leaver";
+3031
+3032       /*Chapter 8 recodes*/
+3033       if FEJOBAFF=3 | FEJOBAFF=4 then FEJOBAFF_="Oppose giving women employment preference";
+3034       if FEJOBAFF=1 | FEJOBAFF=2 then FEJOBAFF_="Favor giving women employment preference";
+3035       if FEFAM=3 | FEFAM=4 then FEFAM_="Disagree: Not better if man works and woman stays home";
+3036       if FEFAM=1 | FEFAM=2 then FEFAM_="Agree: Better if man works and woman stays home";
+3037       if FECHLD=3 | FECHLD=4 then FECHLD_="Disagree: working mom cannot be a good mom";
+3038       if FECHLD=1 | FECHLD=2 then FECHLD_="Agree: working mom can be a good mom";
+3039       if FEPRESCH=3 | FEPRESCH=4 then FEPRESCH_="Disagree or strongly D: a tot will not suffer if mom works";
+3040       if FEPRESCH=1 | FEPRESCH=2 then FEPRESCH_="Agree or strongly A: a tot will suffer if mom works";
+3041
+3042       if INCGAP=3 | INCGAP=4 | INCGAP=5 then INCGAP_="Not agree: income gap is not too large";
+3043       if INCGAP=1 | INCGAP=2 then INCGAP_="Agree: income gap is too large";
+3044
+3045       if AFFRMACT=3 | AFFRMACT=4 then AFFRMACT_="Oppose giving blacks employment preference";
+3046       if AFFRMACT=1 | AFFRMACT=2 then AFFRMACT_="Favor giving blacks employment preference";
+3047       if TAXSHARE=2 | TAXSHARE=3 | TAXSHARE=4 | TAXSHARE=5 then TAXSHARE_="Rich should pay less than much larger share of taxes";
+3048       if TAXSHARE=1 then TAXSHARE_="Rich should pay much larger share of taxes";
+3049       if TRDUNIO1=3 | TRDUNIO1=4 | TRDUNIO1=5 then TRDUNIO1_="OtherThan agree or strongly agree that workers need unions";
+3050       if TRDUNIO1=1 | TRDUNIO1=2 then TRDUNIO1_="Agree & strongly agree that workers need unions";
+3051
+3052       if EQWLTH=7 | EQWLTHY=7 then EQWLTH_="7 The gov should not reduce INCGAP";
+3053       if EQWLTH=1 | EQWLTHY=1 then EQWLTH_="1 The gov should reduce INCGAP";
+3054       if EQWLTH=2 | EQWLTHY=2 then EQWLTH_="2";
+3055       if EQWLTH=3 | EQWLTHY=3 then EQWLTH_="3";
+3056       if EQWLTH=4 | EQWLTHY=4 then EQWLTH_="4";
+3057       if EQWLTH=5 | EQWLTHY=5 then EQWLTH_="5";
+3058       if EQWLTH=6 | EQWLTHY=6 then EQWLTH_="6";
+3059
+3060       if TRUSTV=2 | TRUSTNV=2 then TRUST_="Can't be too careful";
+3061       if TRUSTV=1 | TRUSTNV=1 then TRUST_="Can't trust people";
+3062       if TRUSTV=3 | TRUSTNV=3 then TRUST_="Depends";
+3063
+3064       if CONPHARVACY=1 | CONPHARVAC=1 then CONPHARVAC_="A great deal of confidence";
+3065       if CONPHARVACY=2 | CONPHARVAC=2 then CONPHARVAC_="Only some confidence";
+3066       if CONPHARVACY=3 | CONPHARVAC=3 then CONPHARVAC_="Harldly any confidence";
+3067
+3068       if CONFEDVACY=1 | CONFEDVAC=1 then CONFEDVAC_="A great deal of confidence";
+3069       if CONFEDVACY=2 | CONFEDVAC=2 then CONFEDVAC_="Only some confidence";
+3070       if CONFEDVACY=3 | CONFEDVAC=3 then CONFEDVAC_="Harldly any confidence";
+3071
+3072       if Y_RELTRAD3="Catholic" & RELTRAD3^="Catholic" then C_leaver="left Catholicism";
+3073       if Y_RELTRAD3="Catholic" & RELTRAD3="Catholic" then C_leaver="stayed Catholic";
+3074
+3075       run;
+NOTE: DATA WORK.TEMP1
+
+NOTE: Variable sex is uninitialized.
+NOTE: Variable race is uninitialized.
+NOTE: Variable Hispanic is uninitialized.
+NOTE: Variable marital is uninitialized.
+NOTE: Variable divorce is uninitialized.
+NOTE: Variable degree is uninitialized.
+NOTE: Variable ethregion58 is uninitialized.
+NOTE: Variable ethregion59 is uninitialized.
+NOTE: Variable ethregion60 is uninitialized.
+NOTE: Variable ethregion61 is uninitialized.
+NOTE: Variable ethregion62 is uninitialized.
+NOTE: Variable ethregion63 is uninitialized.
+NOTE: Variable ethregion64 is uninitialized.
+NOTE: Variable ethregion65 is uninitialized.
+NOTE: Variable ethregion66 is uninitialized.
+NOTE: Variable ethregion67 is uninitialized.
+NOTE: Variable ethregion68 is uninitialized.
+NOTE: Variable ethregion69 is uninitialized.
+NOTE: Variable ethregion70 is uninitialized.
+NOTE: Variable ethregion71 is uninitialized.
+NOTE: Variable ethregion72 is uninitialized.
+NOTE: Variable ethregion73 is uninitialized.
+NOTE: Variable ethregion74 is uninitialized.
+NOTE: Variable ethregion75 is uninitialized.
+NOTE: Variable ethregion76 is uninitialized.
+NOTE: Variable ethregion77 is uninitialized.
+NOTE: Variable ethregion78 is uninitialized.
+NOTE: Variable ethregion79 is uninitialized.
+NOTE: Variable ethregion80 is uninitialized.
+NOTE: Variable ethregion84 is uninitialized.
+NOTE: Variable ethregion86 is uninitialized.
+NOTE: Variable ethregion88 is uninitialized.
+NOTE: Variable ETHNIC is uninitialized.
+NOTE: Variable relig16 is uninitialized.
+NOTE: Variable maborn is uninitialized.
+NOTE: Variable paborn is uninitialized.
+NOTE: Variable granborn is uninitialized.
+NOTE: Variable BORN is uninitialized.
+NOTE: Variable incom16 is uninitialized.
+NOTE: Variable PADEG is uninitialized.
+NOTE: Variable PAPRES10 is uninitialized.
+NOTE: Variable RES16 is uninitialized.
+NOTE: Variable DENOM is uninitialized.
+NOTE: Variable ATTEND is uninitialized.
+NOTE: Variable OTHER is uninitialized.
+NOTE: Variable CHILDS is uninitialized.
+NOTE: Variable age is uninitialized.
+NOTE: Variable MARCOHAB is uninitialized.
+NOTE: Variable SPREL is uninitialized.
+NOTE: Variable spdeg is uninitialized.
+NOTE: Variable CHLDIDEL is uninitialized.
+NOTE: Variable agekdbrn is uninitialized.
+NOTE: Variable educ is uninitialized.
+NOTE: Variable hrs1 is uninitialized.
+NOTE: Variable spwrksta is uninitialized.
+NOTE: Variable coneduc is uninitialized.
+NOTE: Variable sphrs1 is uninitialized.
+NOTE: Variable DWELOWN is uninitialized.
+NOTE: Variable CLASS1 is uninitialized.
+NOTE: Variable ENDSMEET is uninitialized.
+NOTE: Variable wrkstat is uninitialized.
+NOTE: Variable CONINC is uninitialized.
+NOTE: Variable DENOM16 is uninitialized.
+NOTE: Variable OTH16 is uninitialized.
+NOTE: Variable RELITENV is uninitialized.
+NOTE: Variable RELITENNV is uninitialized.
+NOTE: Variable RELPERSN is uninitialized.
+NOTE: Variable SPRTPRSN is uninitialized.
+NOTE: Variable RELIGIMP is uninitialized.
+NOTE: Variable RELIDESC is uninitialized.
+NOTE: Variable RELIDWE is uninitialized.
+NOTE: Variable RELIDINS is uninitialized.
+NOTE: Variable PRAY is uninitialized.
+NOTE: Variable MDITATE1 is uninitialized.
+NOTE: Variable REBORN is uninitialized.
+NOTE: Variable RELEXP is uninitialized.
+NOTE: Variable SAVESOUL is uninitialized.
+NOTE: Variable SPRTCONNCT is uninitialized.
+NOTE: Variable SPRTLRGR is uninitialized.
+NOTE: Variable SPRTPURP is uninitialized.
+NOTE: Variable GOD is uninitialized.
+NOTE: Variable POSTLIFEV is uninitialized.
+NOTE: Variable POSTLIFENV is uninitialized.
+NOTE: Variable POPESPKS is uninitialized.
+NOTE: Variable BIBLE is uninitialized.
+NOTE: Variable BIBLENV is uninitialized.
+NOTE: Variable PRAYERNV is uninitialized.
+NOTE: Variable PRAYERV is uninitialized.
+NOTE: Variable GRTWRKS is uninitialized.
+NOTE: Variable FREEMIND is uninitialized.
+NOTE: Variable DECEVIDC is uninitialized.
+NOTE: Variable ADVFMSCI is uninitialized.
+NOTE: Variable GODUSA is uninitialized.
+NOTE: Variable GOVCHRST is uninitialized.
+NOTE: Variable RELIGINF is uninitialized.
+NOTE: Variable PILLOK is uninitialized.
+NOTE: Variable SEXEDUC is uninitialized.
+NOTE: Variable DIVLAW is uninitialized.
+NOTE: Variable DIVLAWV is uninitialized.
+NOTE: Variable DIVLAWNV is uninitialized.
+NOTE: Variable PREMARSX is uninitialized.
+NOTE: Variable TEENSEX is uninitialized.
+NOTE: Variable XMARSEX is uninitialized.
+NOTE: Variable MARHOMO is uninitialized.
+NOTE: Variable HOMOSEX is uninitialized.
+NOTE: Variable PORNLAW is uninitialized.
+NOTE: Variable XMOVIE is uninitialized.
+NOTE: Variable PROLIFE is uninitialized.
+NOTE: Variable PROCHOIC is uninitialized.
+NOTE: Variable ABDEFECT is uninitialized.
+NOTE: Variable ABDEFECTG is uninitialized.
+NOTE: Variable ABNOMORE is uninitialized.
+NOTE: Variable ABNOMOREG is uninitialized.
+NOTE: Variable ABHLTH is uninitialized.
+NOTE: Variable ABHLTHG is uninitialized.
+NOTE: Variable ABPOOR is uninitialized.
+NOTE: Variable ABPOORG is uninitialized.
+NOTE: Variable ABRAPE is uninitialized.
+NOTE: Variable ABRAPEG is uninitialized.
+NOTE: Variable ABSINGLE is uninitialized.
+NOTE: Variable ABSINGLEG is uninitialized.
+NOTE: Variable ABANY is uninitialized.
+NOTE: Variable ABANYG is uninitialized.
+NOTE: Variable LETDIE1 is uninitialized.
+NOTE: Variable SUICIDE1G is uninitialized.
+NOTE: Variable SUICIDE2G is uninitialized.
+NOTE: Variable SUICIDE3G is uninitialized.
+NOTE: Variable SUICIDE4G is uninitialized.
+NOTE: Variable CAPPUN is uninitialized.
+NOTE: Variable PARTYID is uninitialized.
+NOTE: Variable COURTSNV is uninitialized.
+NOTE: Variable COURTSV is uninitialized.
+NOTE: Variable COURTS is uninitialized.
+NOTE: Variable GRASSV is uninitialized.
+NOTE: Variable GRASSNV is uninitialized.
+NOTE: Variable GRASS is uninitialized.
+NOTE: Variable FEJOBAFF is uninitialized.
+NOTE: Variable FEFAM is uninitialized.
+NOTE: Variable FECHLD is uninitialized.
+NOTE: Variable FEPRESCH is uninitialized.
+NOTE: Variable INCGAP is uninitialized.
+NOTE: Variable AFFRMACT is uninitialized.
+NOTE: Variable TAXSHARE is uninitialized.
+NOTE: Variable TRDUNIO1 is uninitialized.
+NOTE: Variable EQWLTH is uninitialized.
+NOTE: Variable EQWLTHY is uninitialized.
+NOTE: Variable TRUSTV is uninitialized.
+NOTE: Variable TRUSTNV is uninitialized.
+NOTE: Variable CONPHARVACY is uninitialized.
+NOTE: Variable CONPHARVAC is uninitialized.
+NOTE: Variable CONFEDVACY is uninitialized.
+NOTE: Variable CONFEDVAC is uninitialized.
+NOTE: Character values have been converted to numeric values at the places given by: (Line):(Column).
+      2955:5   2956:5   2963:5   2964:5   2971:5   2972:5   2979:5   2980:5
+NOTE: Missing values were generated as a result of performing an operation on missing values.
+      Each place is given by: (Number of times) at (Line):(Column).
+      9 at 1858:17   9 at 1858:30   9 at 2923:28   9 at 2923:43   9 at 2923:58   9 at 2923:73   9 at 2924:15   9 at 2924:30   9 at 2924:45   36 at 2924:60
+NOTE: A missing value is less than every number, so comparisons were true for missing
+      values. To leave them out, write "not missing(x) and" before the comparison.
+      Each place is given by: (Number of times) at (Line):(Column).
+      9 at 88:42   9 at 89:42   9 at 90:45   9 at 95:20   9 at 108:41   9 at 109:61   9 at 233:12   9 at 248:10   9 at 351:14   9 at 355:14   9 at 359:14   9 at 363:14   9 at 413:10   9 at 415:10   9 at 417:12   9 at 450:8   9 at 452:8   9 at 453:8   9 at 454:8   9 at 457:8   9 at 458:8   9 at 460:8   9 at 465:8   9 at 488:8   9 at 504:11   9 at 505:23   9 at 513:11   9 at 518:9   9 at 535:12   9 at 536:26   9 at 537:26   9 at 538:26   9 at 542:9   9 at 604:25   9 at 614:25   9 at 624:25   9 at 817:36   9 at 929:10   9 at 932:23   9 at 936:8   9 at 1029:11   9 at 1030:24   18 at 1068:18   18 at 1073:18   9 at 1075:18   9 at 1077:13   9 at 1090:14   9 at 1094:13   9 at 1095:26   9 at 1096:27   9 at 1097:27   9 at 1098:27   9 at 1099:27   9 at 1101:10   9 at 1102:19   9 at 1104:19   9 at 1108:18   9 at 1117:11   9 at 1123:9   9 at 1124:18   9 at 1126:18   9 at 1139:8   9 at 1141:10   9 at 1147:17   9 at 1151:35   9 at 1154:17   9 at 1155:18   9 at 1157:18   9 at 1158:35   9 at 1159:18   9 at 1192:11   9 at 1198:9   9 at 1199:18   9 at 1201:18   9 at 1213:12   9 at 1218:8   9 at 1220:10   9 at 1226:17   9 at 1230:35   9 at 1233:17   9 at 1234:18   9 at 1236:18   9 at 1237:35   9 at 1238:18   9 at 1260:11   9 at 1261:13   9 at 1282:10   9 at 1291:12   9 at 1303:24   9 at 1307:24   9 at 1312:25   9 at 1316:25   9 at 1327:14   9 at 1330:14   9 at 1334:14   9 at 1354:7   9 at 1359:28   9 at 1360:28   9 at 1361:28   9 at 1362:28   9 at 1363:28   9 at 1364:28   9 at 1365:28   9 at 1366:28   9 at 1367:28   9 at 1368:29   9 at 1422:21   9 at 1571:23   9 at 1918:26   9 at 1919:26   9 at 1920:26   9 at 1921:26   9 at 1922:26   9 at 2934:12   9 at 2935:12   9 at 2936:10   9 at 2937:10   9 at 2938:10   9 at 2939:12
+
+NOTE: There were 9 observations read from the data set WORK.TEMP.
+NOTE: The data set WORK.TEMP1 has 9 observations and 486 variables.
+NOTE: DATA elapsed:
+  wall  0.15 seconds
+  cpu   0.15 seconds
+3076       data GSS.temp1; set WORK.temp1; run;
+NOTE: DATA GSS.TEMP1
+
+
+NOTE: There were 9 observations read from the data set WORK.TEMP1.
+NOTE: The data set GSS.TEMP1 has 9 observations and 486 variables.
+NOTE: DATA elapsed:
+  wall  0.05 seconds
+  cpu   0.05 seconds
+3077
+3078       /*
+3079       proc freq data=temp1;
+3080       table New_Trad * generation_;
+3081       weight WT_ONE;
+3082       where year=2021;
+3083       run;
+3084       */
